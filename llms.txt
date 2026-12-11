@@ -1,0 +1,192 @@
+# Holtdroid
+
+> Holtdroid is a self-hosted, open-source (Apache-2.0) web portal that launches Android devices on demand for testing APKs. Each device opens in a browser tab with its screen, Chrome DevTools for the app's WebViews (enabled at runtime, the APK is never modified), Logcat, files, a terminal, network shaping, GPS, a VPN country per device, recordings and bug reports.
+
+- Runs on Docker Compose (Linux x86_64/arm64, Apple Silicon macOS via Lima) or Kubernetes (Helm chart): virtual devices are redroid containers/Pods (Android 11–16 on x86_64, Android 12–16 on arm64), real phones plug into a host over USB.
+- Builds come from sources: folders or S3 buckets that sync jobs fill from Slack, S3, GitHub releases, Chromium and browser release archives, plus uploads. Prebuilt Chromium & Android WebView APKs (milestones 83+) are catalogued at https://holtdroid.dev/chromium-builds/.
+- Not a cloud service: there is no hosted instance to sign up for; you install it on your own machine or cluster. No iOS.
+- Sign-in: none, anonymous, a shared password, OIDC, a forward-auth header, or users with passkeys.
+- Source code: https://github.com/holtdroid/holtdroid. The portal's HTTP API is described by OpenAPI at `/api/docs` on every installation and rendered at https://holtdroid.dev/api/ (portal) and https://holtdroid.dev/api/agent/ (device agent).
+
+Pages of the documentation, each with what it covers:
+
+Start here:
+
+- [Introduction](https://holtdroid.dev/start/introduction/): What Holtdroid is, who it is for, where to start reading and what it deliberately doesn't do.
+- [Get started](https://holtdroid.dev/start/get-started/): Install Holtdroid on macOS (Apple Silicon or Intel), Linux (x86_64 or arm64) or Kubernetes, with the stable Chromium and WebView builds of the last six months ready in the launch dialog.
+- [Requirements and sizing](https://holtdroid.dev/start/requirements/): What a Holtdroid host needs (kernel with binder, CPU architecture, GPU, Docker or Kubernetes versions) and how many devices fit on it.
+- [Docker Compose](https://holtdroid.dev/start/docker/): Everything about running Holtdroid with Docker Compose — the services in compose.yaml, .env settings, Chromium windows, more Android versions, updating, backups and removing it.
+- [Kubernetes (Helm)](https://holtdroid.dev/start/installation/): Install Holtdroid on Kubernetes with the Helm chart, add Chromium builds on a volume or S3, and track main with Argo CD.
+- [Local development](https://holtdroid.dev/start/local-development/): Toolchain and day-to-day commands for working on Holtdroid.
+- [FAQ](https://holtdroid.dev/start/faq/): Short answers about installing Holtdroid, Macs and Windows, Play services, push, WebView versions, VPN, automation and AI agents, sign-in, security, cost and common problems.
+- [Glossary](https://holtdroid.dev/start/glossary/): The words Holtdroid's portal and documentation use, from session and slot to sidecar, redroid, binder and NRI, each with a link to where it is explained.
+
+Use cases:
+
+- [Use cases](https://holtdroid.dev/use-cases/index/): End-to-end recipes for testers, developers, designers, support and operators, each built from the portal's tools with real settings and commands.
+- [QA team on nightly builds from Slack](https://holtdroid.dev/use-cases/qa-nightly-builds/): Turn the APKs your CI posts to Slack into one-click devices for testers, with pinned apps, descriptions, per-person limits and recordings attached to bug reports.
+- [A bug on an old WebView](https://holtdroid.dev/use-cases/old-webview-bug/): Reproduce a web page bug that only shows up on an older Chromium WebView milestone, by launching a device with that WebView and debugging it in DevTools.
+- [Debug the WebView inside a native app](https://holtdroid.dev/use-cases/hybrid-app/): Open Chrome DevTools on a release build's WebViews, reset only the web part while staying signed in, and watch the native API calls next to the page's.
+- [Let an AI agent drive devices](https://holtdroid.dev/use-cases/ai-agent/): Connect Claude Code, Cursor or Codex to Holtdroid over MCP, watch the agent work on a live device, and turn its exploration into Appium tests.
+- [A bug that only happens in one country](https://holtdroid.dev/use-cases/geo-bug/): Reproduce a region-specific bug by putting a device's IP, GPS, time zone and language in the user's country, and add the VPN locations you need on Docker or Kubernetes.
+- [Test error, empty and slow states](https://holtdroid.dev/use-cases/mock-backend/): Make the real backend answer with 500s, empty lists, rewritten fields or long delays through MITM traffic rules and DNS rewrites, without a special build or a mock server.
+- [Verify analytics events](https://holtdroid.dev/use-cases/analytics-events/): Check that each tap sends the right tracking request with the right fields, using the MITM request list, DevTools for WebViews and a recording as evidence for the ticket.
+- [Test deep links and notification taps](https://holtdroid.dev/use-cases/deep-links-push/): Open custom-scheme and https links, start activities with intent extras the way a push notification would, and know when a real phone with Play services is needed.
+- [Review a screen against the design](https://holtdroid.dev/use-cases/design-review/): A designer checks a build against its Figma frame with the Pixel perfect overlay, on the screen sizes and densities that matter, and hands back one annotated picture or a recording link.
+- [Reproduce a customer's bug report](https://holtdroid.dev/use-cases/customer-report/): A support engineer rebuilds a customer's device (Android version, WebView, screen, language, country and app version), reproduces the bug on a recording and hands developers a link and a bug report bundle.
+- [Develop against a backend on your laptop](https://holtdroid.dev/use-cases/local-backend/): Publish your local API and dev server on your Holtdroid devices with the holtdroid client, so the app on the device calls localhost on your machine, with ADB and DevTools on the same connection.
+- [A phone farm in the office](https://holtdroid.dev/use-cases/phone-farm/): Plug real Android phones into one machine over USB and offer each as a session slot next to virtual devices, with an inventory, maintenance holds and optional root.
+- [Run a server for a small team](https://holtdroid.dev/use-cases/team-server/): One Linux machine with Docker Compose, passkey sign-in with invite links, HTTPS through Caddy, nightly backups and controlled upgrades, end to end.
+- [Smoke tests in CI](https://holtdroid.dev/use-cases/ci-smoke-tests/): Run an Appium, WebdriverIO or Selenide smoke suite against Holtdroid devices on every build, size its parallelism to the device pool, and link failures to the recording.
+
+Session tools:
+
+- [Device controls](https://holtdroid.dev/session-tools/device-controls/): Every control on a running session's page, from the stream codec and the toolbar keys to battery, time, language, display, clipboard and the app's actions.
+- [Live share](https://holtdroid.dev/session-tools/live-share/): Send a /watch/ link that lets anyone open a running session, watch the screen and use the device without signing in, until the session ends or the link expires.
+- [Overview](https://holtdroid.dev/session-tools/overview/): The tool tabs to the right of a session's screen, what each one is for and when it appears.
+- [Inspector](https://holtdroid.dev/session-tools/inspector/): Inspect native Android views over a screenshot, verify and copy Appium and Selenide selectors, emulate tap/type/swipe actions and use them in native UI tests.
+- [MITM](https://holtdroid.dev/session-tools/mitm/): Every HTTP request, WebSocket and HTTPS connection of the device through the session's own traffic proxy, with HTTPS decrypted by a per-session CA when you turn it on.
+- [Pixel perfect](https://holtdroid.dev/session-tools/pixel-perfect/): Lay a design mockup over a picture of the device screen, mark what is off and export one picture with everything.
+- [WebSockets](https://holtdroid.dev/session-tools/websockets/): The WebSockets and event streams of the app's WebViews, frame by frame, with JSON and common protocols taken apart, kept for the whole session.
+- [Cache](https://holtdroid.dev/session-tools/cache/): How the WebViews' requests use the HTTP cache and a CDN in front of the server, as findings with the requests and headers behind each.
+- [Network](https://holtdroid.dev/session-tools/network/): Slow, lossy or dropping networks for the whole device, and a region's round trips to CDNs and servers, on top of the session's own route.
+- [DNS log and rewrites](https://holtdroid.dev/session-tools/dns/): Every name a session's device looks up, rewrites of names to other addresses, a TTL limit and saved sets of rewrites.
+- [Routes](https://holtdroid.dev/session-tools/routes/): Where a session's connections go — the servers behind each name, their country and network, the VPN location they left through, and what makes a path slower than it needs to be.
+- [Logcat](https://holtdroid.dev/session-tools/logcat/): The device's log in the session page, filtered to your app by default, with levels, search, pause, download and a notice when the app crashes.
+- [Files](https://holtdroid.dev/session-tools/files/): Browse the device's file system from the session page, download and upload files, and, where ADB runs any command, create folders and delete.
+- [Terminal](https://holtdroid.dev/session-tools/terminal/): An interactive ADB shell on the session's device, in a tab of the session page.
+
+Concepts:
+
+- [Architecture](https://holtdroid.dev/concepts/architecture/): The services that make up Holtdroid and how a request flows through them.
+- [Sessions and slots](https://holtdroid.dev/concepts/sessions/): Session states, activity, idle timeout, TTL and slot accounting.
+- [WebView DevTools](https://holtdroid.dev/concepts/devtools/): How Holtdroid enables WebView debugging without touching the APK, and how DevTools reaches your browser.
+- [WebView versions](https://holtdroid.dev/concepts/webview-versions/): Start a virtual device with a chosen Chromium or Google WebView instead of the one built into Android.
+- [Per-session VPN](https://holtdroid.dev/concepts/vpn/): How each device gets its own switchable egress location.
+- [Connecting your computer](https://holtdroid.dev/concepts/ssh/): Publish your computer's ports on your devices and reach their ADB with the holtdroid client.
+- [Scripts & JS automation](https://holtdroid.dev/concepts/frida-scripts/): Frida hooks, JavaScript session automations and background watchers, traffic rules and DNS rewrites kept in the portal, bound to apps by package, referenced by unique slug and iterated live in a session.
+- [ADB tools](https://holtdroid.dev/concepts/adb/): Logcat, files, a terminal and the app and device cards in the session page, over ADB in the browser.
+- [Recordings](https://holtdroid.dev/concepts/recordings/): Sessions recorded on the server with logcat, the WebViews' network, console and WebSockets, device, network and load next to the screen, to watch, download or share.
+- [Microphone](https://holtdroid.dev/concepts/microphone/): Make the device's microphone hear a test signal, a file from your media library or your own microphone, from the session page or the API.
+- [Camera](https://holtdroid.dev/concepts/camera/): Give the device a camera that shows a test card, an image or video from your media library, or your own camera, and switch it from the session page or the API.
+- [App data](https://holtdroid.dev/concepts/app-data/): Keep an app's sign-in, settings and WebView storage between sessions.
+
+Configuration:
+
+- [Configuration files](https://holtdroid.dev/configuration/overview/): How every Holtdroid service is configured, and the api's options.
+- [Artifact storage](https://holtdroid.dev/configuration/storage/): Where downloaded APKs and their metadata are cached — a directory or S3.
+- [Database](https://holtdroid.dev/configuration/database/): The api's SQL database — in memory, or a SQLite file replicated to S3 with Litestream.
+- [Authentication](https://holtdroid.dev/configuration/authentication/): Sign-in modes — anonymous names, a shared password, OIDC, a forward-auth proxy, or users with passkeys and invite links.
+- [Secrets](https://holtdroid.dev/configuration/secrets/): Secret references and the supported backends — environment, files and OpenBao/Vault.
+- [Emulator provider](https://holtdroid.dev/configuration/emulator/): Run sessions as redroid Pods (Android on the node's kernel) on Kubernetes, several per node.
+- [Docker provider](https://holtdroid.dev/configuration/docker/): Run Android redroid sessions as Docker containers on one or more Linux (x86_64 or arm64) hosts or Apple Silicon Macs without Kubernetes.
+- [Phone provider](https://holtdroid.dev/configuration/phones/): Run sessions on real Android phones plugged into a host over USB, with or without root.
+- [Rooting a phone](https://holtdroid.dev/configuration/rooting/): How one test phone was bootloader-unlocked and rooted with Magisk, for the record, with the sites and repositories that were used.
+
+APK sources:
+
+- [Overview](https://holtdroid.dev/sources/overview/): Folders and S3 buckets with APKs, the optional .meta.json sidecar, change tracking, uploads and launch links.
+- [Slack](https://holtdroid.dev/sources/slack/): Copy APKs posted in Slack channels, threads and forwards into a source with holtdroid-slack-sync.
+- [S3 bucket](https://holtdroid.dev/sources/s3/): Builds from an existing S3 bucket — copied with holtdroid-s3-sync, or read directly with temporary AWS SSO credentials.
+- [GitHub releases](https://holtdroid.dev/sources/github/): Copy APKs attached to GitHub releases into a source with holtdroid-github-sync.
+- [Chromium versions](https://holtdroid.dev/sources/chromium/): Keep Chromium browser builds of many milestones in a source with holtdroid-chromium-sync, to reproduce bugs on the version they were reported on.
+- [Writing your own](https://holtdroid.dev/sources/custom/): Principles for a sync job that publishes builds from CI, releases or anywhere else into a source.
+- [Browsers from release archives](https://holtdroid.dev/sources/archives/): Keep Opera, Firefox and other browsers in a source with holtdroid-archive-sync, from the public archives their makers publish.
+
+Automation:
+
+- [Holtdroid WebView](https://holtdroid.dev/tools/webview/): A WebView test browser with DevTools unlocked, presets, several engines and live control over adb.
+- [WebDriver (Selenium)](https://holtdroid.dev/tools/webdriver/): Run Selenium and Selenide tests on Holtdroid devices — Chrome, Holtdroid WebView or any app's WebView — with DevTools, VPN locations, bad networks, DNS, connections, recordings and test markers.
+- [AI agents (MCP)](https://holtdroid.dev/tools/mcp/): Connect Claude Code, Cursor, Codex, Claude Desktop, VS Code and other MCP clients to Holtdroid over HTTP or the local holtdroid mcp bridge, with an mcp-scoped token, the agent skill and a live watch link.
+- [CI pipelines](https://holtdroid.dev/tools/ci/): Upload every Android build to Holtdroid from GitHub Actions or GitLab CI, post a launch link on the pull request, run a WebDriver smoke test on a real device and keep its recording link and screenshot as job artifacts.
+
+Operations:
+
+- [Security](https://holtdroid.dev/operations/security/): Threat model and hardening notes for running Holtdroid.
+- [Emulator isolation](https://holtdroid.dev/operations/emulator-security/): What the redroid session Pod can do on its node, what that risks, what Holtdroid enforces and what to add yourself.
+- [Troubleshooting](https://holtdroid.dev/operations/troubleshooting/): Problems and fixes for Holtdroid hosts, devices, builds, sign-in, the connect client, storage, DevTools, VPN and monitoring.
+- [Shared VPN gateway](https://holtdroid.dev/operations/vpn-gateway/): One sing-box that holds the VPN tunnels for all sessions, so one WireGuard key serves any number of devices.
+- [Monitoring and audit](https://holtdroid.dev/operations/monitoring/): Prometheus metrics, OpenTelemetry tracing and the audit log — who did what, when.
+- [Exposing the portal](https://holtdroid.dev/operations/exposing/): Put Holtdroid behind HTTPS on a domain or your LAN with Caddy, nginx, Traefik or a Kubernetes Ingress, and set publicURL so cookies, passkeys and share links work.
+- [Upgrading](https://holtdroid.dev/operations/upgrading/): Move a Docker Compose or Helm installation of Holtdroid to a newer build, pin versions, refresh the Android and session images, and know what a rollback can and can't undo.
+- [Backup and restore](https://holtdroid.dev/operations/backup/): Which Holtdroid data lives where, how to back up and restore the Docker volumes or the Kubernetes volume, and how Litestream replication keeps the database safe.
+- [Disk usage](https://holtdroid.dev/operations/disk-usage/): Find out what fills a Holtdroid host's disk (Chromium builds, recordings, app data, the APK cache, Android images) and the setting that bounds each one.
+- [Uninstall](https://holtdroid.dev/operations/uninstall/): Remove Holtdroid completely, from a Docker Compose host, the Lima VM on macOS, a Kubernetes cluster or a phone host, including the devices, volumes and node labels it leaves behind.
+
+Reference:
+
+- [Server CLI](https://holtdroid.dev/reference/cli/): Every subcommand and flag of the holtdroid server binary, how its config file and HOLTDROID_* environment variables combine, and the operator commands for the users sign-in mode.
+- [Client CLI](https://holtdroid.dev/reference/client/): The holtdroid client for your own computer — installing it with tunnel.sh, its commands (connect, mcp, token, skill install), every flag, supported systems and where it keeps its files.
+- [REST API](https://holtdroid.dev/reference/api/): Call the Holtdroid portal from scripts and CI — authentication with access tokens, the OpenAPI document, and curl recipes for builds, uploads, sessions, share links and errors.
+
+Compare:
+
+- [A self-hosted alternative to BrowserStack, Appetize and Genymotion](https://holtdroid.dev/compare/overview/): How Holtdroid compares with cloud device services, Appetize, Genymotion, DeviceFarmer STF, docker-android, redroid and an emulator on your own machine, and when another tool fits better.
+- [Holtdroid vs BrowserStack, Sauce Labs & LambdaTest](https://holtdroid.dev/compare/browserstack/): A self-hosted, open-source alternative to BrowserStack App Live, Sauce Labs and LambdaTest for private Android APK and WebView debugging on Docker or Kubernetes.
+- [Holtdroid vs Appetize.io & Genymotion Cloud](https://holtdroid.dev/compare/appetize/): Compare Holtdroid with Appetize.io and Genymotion Cloud for streaming Android emulators in a browser tab with DevTools, MITM proxy, VPN and recordings.
+- [Holtdroid vs DeviceFarmer STF, ws-scrcpy & docker-android](https://holtdroid.dev/compare/stf-docker-android/): How Holtdroid compares to open-source Android tools like DeviceFarmer STF (OpenSTF), ws-scrcpy, docker-android and standalone redroid containers.
+- [Android HTTPS Debugging — Holtdroid MITM vs Charles Proxy, Proxyman & mitmproxy](https://holtdroid.dev/compare/mitm-charles-proxyman/): Decrypt Android app and WebView HTTPS traffic without manual Wi-Fi proxy setup, CA certificate installation or APK repackaging.
+- [Debug Android WebViews & Old Chrome Versions Without Patching APKs](https://holtdroid.dev/compare/webview-debugging/): How to inspect production Android WebViews with Chrome DevTools in a browser tab and reproduce bugs on any Chromium or WebView milestone from 83 onward.
+
+Extending:
+
+- [Contracts](https://holtdroid.dev/extending/contracts/): The HTTP APIs between Holtdroid services, and how to feed builds in or implement your own provider.
+- [Writing a provider](https://holtdroid.dev/extending/provider/): Plug a new kind of device into Holtdroid by implementing the provider and agent APIs.
+
+First steps:
+
+- [Launch an app on a device](https://holtdroid.dev/guides/first-steps/launch-app/): Pick a build, choose the Android version, screen and country, and get a working phone in your browser in under a minute.
+- [Find your way around a session](https://holtdroid.dev/guides/first-steps/session-tour/): What every part of the session page is for, from the header to the Device panel, the screen with its toolbar and the tools on the right.
+- [Launch in one click](https://holtdroid.dev/guides/first-steps/quick-launch/): Launch on an app tile starts a device right away with your last settings, fresh or from your saved app data.
+- [Upload your own APK](https://holtdroid.dev/guides/first-steps/upload-apk/): Put a build from your computer into Holtdroid, decide who sees it and how long it stays, and launch it right away.
+- [Time limits and how many devices you get](https://holtdroid.dev/guides/first-steps/limits/): When a device is taken back, how to keep it with Extend, and what the device pool and per-person limits mean.
+
+Debugging web content:
+
+- [Inspect the web inside an app with DevTools](https://holtdroid.dev/guides/web/devtools/): See the requests, console errors and HTML of the web pages inside an app, with Chrome's own developer tools, right next to the phone.
+- [Follow live updates in the MITM tab](https://holtdroid.dev/guides/web/websockets/): Read the messages a web page and its server push to each other, and find the one that broke the screen.
+- [Test on another WebView version](https://holtdroid.dev/guides/web/webview-version/): Start a device with an older, newer or built-in WebView to catch bugs that only one browser engine version has.
+
+Real-world conditions:
+
+- [Switch the country (VPN)](https://holtdroid.dev/guides/conditions/vpn/): Make the device look like it is in another country, on the fly, to test regional prices, content and restrictions.
+- [Slow or unstable internet](https://holtdroid.dev/guides/conditions/network/): Put the device on 3G, a weak signal or a subway ride and see how the app copes with delays, losses and drops.
+- [GPS location and routes](https://holtdroid.dev/guides/conditions/gps/): Put the device anywhere on the map or send it along a route, to test maps, delivery and anything that asks for the location.
+- [Language, time, theme and battery](https://holtdroid.dev/guides/conditions/device-settings/): Switch the device to a dark theme, another language or time zone, and a nearly empty battery, without digging through Android settings.
+- [Clipboard between computer and phone](https://holtdroid.dev/guides/conditions/clipboard/): Copy on your computer, paste on the device, and the other way round, so test data and links never have to be typed by hand.
+- [See where the app's traffic goes](https://holtdroid.dev/guides/conditions/dns-routes/): Read every DNS lookup, point a name at a staging server, and find far servers and wasted connections in the routes.
+
+Working with the app:
+
+- [Keep sign-in between sessions](https://holtdroid.dev/guides/app/app-data/): Save the app's data when you stop a session and start the next one already signed in, past onboarding.
+- [Deep links, permissions and a clean slate](https://holtdroid.dev/guides/app/app-actions/): Open a deep link from the Deep link tab, or grant permissions, force-stop the app and wipe its data from the App row.
+- [Install another build in the same session](https://holtdroid.dev/guides/app/switch-version/): Switch the running device to another build of the app, with or without its data, without launching a new device.
+- [The app crashed: find out why](https://holtdroid.dev/guides/app/crash/): Go from the crash notification to the exact error in Logcat, filter it and download it for the bug report.
+- [Files on the device](https://holtdroid.dev/guides/app/files/): Look into the app's private folder, download its settings and databases, and put test files on the device for file pickers.
+
+Design:
+
+- [Compare the screen with the design mockup](https://holtdroid.dev/guides/design/pixel-perfect/): Lay a mockup over a picture of the phone screen, mark what is off, measure it and send the designer one picture with everything.
+
+Recordings and bug reports:
+
+- [Record a session and share it](https://holtdroid.dev/guides/recordings/record-share/): Pin markers while you test, watch the recording with its logs and network, and send a link that opens the exact moment.
+- [A bug report in a minute](https://holtdroid.dev/guides/recordings/bug-report/): One click in the Device row bundles a screenshot, the logs and the device details into a zip for the ticket.
+
+For developers:
+
+- [Connect your computer](https://holtdroid.dev/guides/developers/connect-computer/): Run one command from the Computers page and the devices you launch show up in adb and Android Studio on your own machine.
+- [Open your local dev server on the phone](https://holtdroid.dev/guides/developers/local-server/): Publish a port from your computer, and the app or browser on the device reaches it as localhost, with hot reload.
+
+## Documentation Sets
+
+- [Abridged documentation](https://holtdroid.dev/llms-small.txt): a compact version of the documentation for Holtdroid, with non-essential content removed
+- [Complete documentation](https://holtdroid.dev/llms-full.txt): the full documentation for Holtdroid
+- [Guides](https://holtdroid.dev/_llms-txt/guides.txt): task-by-task guides for testers using the portal
+- [Use cases](https://holtdroid.dev/_llms-txt/use-cases.txt): end-to-end recipes for common testing and debugging jobs
+- [Running Holtdroid](https://holtdroid.dev/_llms-txt/running-holtdroid.txt): installation, configuration, APK sources and operations for administrators
+
+## Notes
+
+- The complete documentation includes all content from the official documentation
+- The content is automatically generated from the same source as the official documentation
