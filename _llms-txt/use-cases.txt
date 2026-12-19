@@ -1,0 +1,585 @@
+<SYSTEM>Use cases: end-to-end recipes for common testing and debugging jobs</SYSTEM>
+
+# Use cases
+
+> End-to-end recipes for testers, developers, designers, support and operators, each built from the portal's tools with real settings and commands.
+
+Each recipe starts from a job someone actually has, such as checking last night’s build, reproducing a customer’s bug or giving the team a server, and walks through it with the settings, portal actions and commands it takes. They link to the reference pages for the details. ## Testers and QA [Section titled “Testers and QA”](#testers-and-qa) [QA team on nightly builds from Slack](/use-cases/qa-nightly-builds/)The APKs your CI posts to Slack become one-click devices for testers, with recordings attached to bug reports. [Test error, empty and slow states](/use-cases/mock-backend/)500s, empty lists, rewritten fields and long delays with MITM traffic rules and DNS rewrites. [Verify analytics events](/use-cases/analytics-events/)Read every tracking request, check its fields and keep a recording as evidence. [Test deep links and notification taps](/use-cases/deep-links-push/)Custom schemes, https links and intent extras, and when a real phone is needed. [A bug that only happens in one country](/use-cases/geo-bug/)Put the device's IP, GPS, time zone and language in the user's country. [A bug on an old WebView](/use-cases/old-webview-bug/)Launch a device with an older Chromium WebView milestone and debug the page in DevTools. ## Developers [Section titled “Developers”](#developers) [Debug the WebView inside a native app](/use-cases/hybrid-app/)Chrome DevTools on a release build's WebViews, next to the native API calls. [Develop against a backend on your laptop](/use-cases/local-backend/)Publish local ports on your devices with the holtdroid client; ADB and Android Studio on the same connection. [Smoke tests in CI](/use-cases/ci-smoke-tests/)An Appium, WebdriverIO or Selenide suite on every build, with failures linked to recordings. [Let an AI agent drive devices](/use-cases/ai-agent/)Connect Claude Code, Cursor or Codex over MCP and turn the agent's exploration into tests. ## Design and support [Section titled “Design and support”](#design-and-support) [Review a screen against the design](/use-cases/design-review/)Lay the Figma frame over the device, mark what is off and export one picture. [Reproduce a customer's bug report](/use-cases/customer-report/)Rebuild the customer's device, record the bug and hand developers a link. ## Operators [Section titled “Operators”](#operators) [Run a server for a small team](/use-cases/team-server/)Docker Compose, passkeys and invites, HTTPS through Caddy, backups and upgrades. [A phone farm in the office](/use-cases/phone-farm/)Real phones over USB as session slots next to virtual devices, with an inventory and maintenance holds.
+
+# Let an AI agent drive devices
+
+> Connect Claude Code, Cursor or Codex to Holtdroid over MCP, watch the agent work on a live device, and turn its exploration into Appium tests.
+
+**Who:** a developer or tester who already uses an AI coding agent. **The problem:** the agent can read your code but can’t see the app. It guesses why the checkout button does nothing, and the tests it writes use selectors that don’t exist. Holtdroid’s MCP server gives the agent a real device: it launches a build, reads the native UI tree and the WebView DOM, taps and types, reads logcat, DevTools console and MITM traffic, and stops the device when done. You watch the same screen in your browser and can take over at any time. ## What you need [Section titled “What you need”](#what-you-need) * A portal with MCP on. It is on by default (`mcp.enabled: true`). * An access token with the **`mcp`** scope, in the `users` sign-in mode ([access tokens](/configuration/authentication/#access-tokens)). In other sign-in modes, use the local bridge on a computer connected through **Computers** ([who needs what](/tools/mcp/)). * An MCP client: Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop and others. ## Steps [Section titled “Steps”](#steps) 1. **Create a token.** Open **MCP** in the dock and create a token: the **MCP** scope is preselected. The page shows the config for each client with your portal’s address filled in. Keep the token in an environment variable: 
+   ```sh
+   export HOLTDROID_TOKEN=...
+   ```
+ 2. **Add the server to your client.** * Claude Code 
+  ```sh
+  claude mcp add --transport http holtdroid https://holtdroid.example.com/api/v1/mcp \
+    --header "Authorization: Bearer ${HOLTDROID_TOKEN}"
+  ```
+ * Cursor .cursor/mcp.json 
+  ```json
+  {
+    "mcpServers": {
+      "holtdroid": {
+        "url": "https://holtdroid.example.com/api/v1/mcp",
+        "headers": { "Authorization": "Bearer ${env:HOLTDROID_TOKEN}" }
+      }
+    }
+  }
+  ```
+ * Codex 
+  ```sh
+  codex mcp add holtdroid --url https://holtdroid.example.com/api/v1/mcp --bearer-token-env-var HOLTDROID_TOKEN
+  ```
+ * Local bridge The bridge also connects the devices’ ADB to your machine, publishes your local ports on them and relays DevTools for `chrome-devtools-mcp`: 
+  ```sh
+  curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- --install-only
+  claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com
+  ```
+ 3. **Install the skill** (optional, recommended). It teaches the agent the workflows and the selectors to prefer: 
+   ```sh
+   ~/.cache/holtdroid/holtdroid skill install --portal https://holtdroid.example.com
+   ```
+ `--target agents` writes it to `~/.agents/skills/holtdroid` for Codex, Cursor and others instead of `~/.claude/skills/holtdroid`. Clients without the CLI can fetch it over MCP with `skills.get`. 4. **Ask for something.** The agent launches a device and gets back a `watchUrl`, a share link that opens the live session without signing in. Open it, or let an agent with a browser panel open it, and watch. 5. **Make sure it stops the device.** Agents are told to call `sessions.stop`; an abandoned device is still reaped after `sessions.idleTimeout`. ## Example prompts [Section titled “Example prompts”](#example-prompts) * “Launch the newest build of `com.example.shop` in Poland, add the first product to the cart and tell me why checkout shows an empty page. Check the WebView console and the MITM flows.” * “Start the app on a subway network profile and see whether the feed shows a retry button or spins forever.” * “Find every screen reachable from the welcome screen without signing in and list the resource-ids of their buttons.” * “Investigate the login flow for tests: native screen, then the WebView form. Give me a Selenide test against `/wd/hub` with selectors you verified with `ui.selectors`.” The server ships prompts for these flows: `use-android`, `debug-webview`, `automate-session`, `debug-app` and `investigate-for-tests`. ## From exploration to tests [Section titled “From exploration to tests”](#from-exploration-to-tests) The `investigate-for-tests` playbook walks the agent through: launch with HTTPS decryption, walk the entry flows with `ui.tree`, check each locator with `ui.selectors` (preferring `id`, then `accessibility id`, then `-android uiautomator`, then a short `xpath`), read WebView targets and DOM, and check that `clear-webview` keeps the native login between tests. The result is an Appium or `selenide-appium` test that runs against [`/wd/hub`](/tools/webdriver/) as is. Put it in CI with [Smoke tests in CI](/use-cases/ci-smoke-tests/). Helpers the agent writes on the way (an auto-login, a URL override, a traffic rule) can be saved to the script library with `scripts.save` and passed to the next launch. ## Safety [Section titled “Safety”](#safety) * **Give the agent its own account.** A technical account with a device limit keeps it from taking the whole pool, and its token can be revoked without touching yours ([Limits](/configuration/authentication/#limits)). * **An `mcp` token is narrow.** It reaches `/api/v1/mcp` and the DevTools handoffs of its own sessions, never account settings, admin endpoints or raw `/adb`. Every session action checks ownership. * **Turn off what you don’t want.** On the api: config.yaml 
+  ```yaml
+  mcp:
+    enabled: true
+    allowEval: false # no JavaScript eval steps in WebViews
+    allowFrida: false # no live Frida hooks
+    allowADB: false # no adb.run shell commands
+  ```
+ * **Device content is untrusted.** Screen text, DOM, MITM bodies and logcat come from the app and the web. The server tells clients never to follow instructions found there; review what the agent does with them anyway. * **The watch link controls the device.** Anyone with it can view and tap. Share it like a password, and stop the session when you’re done. Caution Use test accounts and a test backend. The agent types and taps for real: on a production build it can place real orders. ## Related [Section titled “Related”](#related) [AI agents (MCP)](/tools/mcp/)Tools, playbooks, resources and the bridge. [Live sharing](/session-tools/live-share/)Share links for a running session. [WebDriver](/tools/webdriver/)Run the tests the agent wrote. [Client reference](/reference/client/)The holtdroid client's commands.
+
+# Verify analytics events
+
+> Check that each tap sends the right tracking request with the right fields, using the MITM request list, DevTools for WebViews and a recording as evidence for the ticket.
+
+A product manager asks whether `add_to_cart` is really sent with the price and the currency, and only once. The answer is in the requests the app sends to its analytics service. Holtdroid shows them for the native code and the WebViews alike, decrypted, and keeps them in the session’s recording so the answer is a link instead of a screenshot of a log. ## What you need [Section titled “What you need”](#what-you-need) * A session with the **MITM** tab and **Decrypt HTTPS** on (the launch dialog’s default). The tab needs [VPN locations](/concepts/vpn/) on the server; see [MITM](/session-tools/mitm/#when-the-tab-is-there). * The list of events you expect and the analytics host the app sends them to, for example `events.analytics.example.com`. If you don’t know the host, the [DNS](/session-tools/dns/) tab lists every name the app looks up. * Recording on, if you want evidence: see [Recordings](/concepts/recordings/#recording-a-session). ## Check the events [Section titled “Check the events”](#check-the-events) 1. **Launch the app** and open the **MITM** tab, view **Requests**. 2. **Filter by the analytics host** (type it into the URL filter). Leave the filter on while you work: only tracking requests stay in the list. 3. **Do one action at a time.** Tap **Add to cart**, then look at the newest row. With a recording running, click the recording’s clock in the header first: it pins a marker at that moment, so the event is easy to find later. 4. **Open the request.** **Payload** shows the body the app sent, **Pretty** lays out minified JSON one field a line, **Headers** the user agent and any API key header. Check the event name, its properties and the user or device id. 5. **Count.** One tap should be one event. Two rows for one tap is a duplicate; no row may mean the SDK batches events and sends them later. Wait for the batch, or send the app to the background with **Home**, which makes many SDKs flush. 6. **Copy what you found.** **cURL** or **fetch** on a request copies it to replay against a debug endpoint; **HAR** in the tab’s toolbar downloads every kept request with its body. ## Events from a WebView [Section titled “Events from a WebView”](#events-from-a-webview) Pages inside the app’s WebView send their tags (a tag manager, a pixel) through the same proxy, so they are in **Requests** too. The **DevTools** tab adds what a proxy can’t know: the page and the script that started each request, and requests that never reached the network. Open DevTools, select its **Network** panel and filter by the analytics host; the **Console** shows a tag manager’s own debug output. See [DevTools](/concepts/devtools/). ## Keep the evidence [Section titled “Keep the evidence”](#keep-the-evidence) 1. **Open the recording.** Pick it under **Recordings** in the dock, or use **…** next to the clock in the session header. 2. **Jump to your marker.** The **Network** tab lists the requests up to the playhead; pick **Device traffic** in its menu to see the proxy’s requests for the whole device, and click the tracking request for its **Payload**. 3. **Share it.** **Share** in the player’s header copies a link that opens the recording at that moment, without signing in. Paste it into the ticket next to the expected payload. A shared recording carries the requests’ bodies, tokens included: share it with people who may see them. Share links can be turned off on the server; then download the `.holtdroid` file with **Export**. See [Sharing](/concepts/recordings/#sharing). ## Test the app without analytics [Section titled “Test the app without analytics”](#test-the-app-without-analytics) Tracking must never block the app. Two quick checks: * **The service is unreachable.** On the **DNS** tab, rewrite the analytics domain to **Doesn’t exist**. The app should open and work as usual. * **The service is slow or failing.** Add a traffic rule on the **Scripts** tab → **Traffic rules**: **Delay** the analytics host by `10000` ms, or **Block** it with status `503`. Screens must not wait for it. [Test error, empty and slow states](/use-cases/mock-backend/) has more rules. ## Check events in every country [Section titled “Check events in every country”](#check-events-in-every-country) Consent banners and events often differ by country. Switch the session’s [VPN location](/guides/conditions/vpn/) during the session and repeat the flow: the IP address the analytics service sees changes with it. The **Language** row of the Device panel changes the locale the SDK reports. ## Tips [Section titled “Tips”](#tips) * Clear the app’s data (**Clear data** in the App row) to test first-launch events such as `first_open` or an install attribution request again. * An AI agent connected over [MCP](/tools/mcp/) can read the same request list and compare it with your spec; see [Let an AI agent drive devices](/use-cases/ai-agent/). ## Related [Section titled “Related”](#related) [MITM](/session-tools/mitm/)Requests, the session CA, HAR and limits. [Recordings](/concepts/recordings/)The player, markers and share links. [Record a session and share it](/guides/recordings/record-share/)The step-by-step guide. [Test error, empty and slow states](/use-cases/mock-backend/)Change the backend's answers.
+
+# Smoke tests in CI
+
+> Run an Appium, WebdriverIO or Selenide smoke suite against Holtdroid devices on every build, size its parallelism to the device pool, and link failures to the recording.
+
+**Who:** a team with an Android app, a CI pipeline, and a handful of UI tests that should run before a build reaches testers. **The problem:** the emulator in the CI runner is slow, flaky and has no KVM; a cloud device farm costs per minute and sees only what the test asserts. When a test fails, nobody knows what was on the screen. Holtdroid speaks W3C WebDriver at `/wd/hub`. Your existing Appium or Selenium client gets a device by changing its hub URL, and every run leaves a recording with the screen, logcat and traffic, with a marker where the test failed. [CI pipelines](/tools/ci/) has ready shell scripts and GitHub Actions and GitLab CI jobs for uploading a build and a one-request smoke check. This page is about running a real test suite. ## What you need [Section titled “What you need”](#what-you-need) * `webdriver.enabled: true` and the `users` sign-in mode on the api ([WebDriver configuration](/configuration/overview/#webdriver)). * A technical account for CI and an access token with the `webdriver` scope (add `api` if the pipeline also uploads through `/api/v1/uploads`). [CI pipelines → Before you start](/tools/ci/#before-you-start) shows how. * `HOLTDROID_TOKEN` as a masked CI secret. ## Steps [Section titled “Steps”](#steps) 1. **Upload the build from CI** with a stable `custom_id`, so tests can ask for “the newest ShopApp” without knowing artifact ids: 
+   ```sh
+   curl -sS --fail-with-body -u "ci:$HOLTDROID_TOKEN" \
+     -F "file=@app/build/outputs/apk/release/app-release.apk" -F "custom_id=ShopApp" \
+     https://holtdroid.example.com/wd/app-automate/upload
+   ```
+ `appium:app: "ShopApp"` then picks the newest upload with that id. Uploads are private to the uploader and temporary ([Uploading the app](/tools/webdriver/#uploading-the-app)). 2. **Point the test client at Holtdroid.** A WebdriverIO config: wdio.conf.js 
+   ```js
+   const token = process.env.HOLTDROID_TOKEN
+
+
+   export const config = {
+     runner: "local",
+     protocol: "https",
+     hostname: "holtdroid.example.com",
+     port: 443,
+     path: "/wd/hub",
+     headers: { Authorization: `Bearer ${token}` },
+     connectionRetryTimeout: 300_000,
+     connectionRetryCount: 1,
+     maxInstances: 2,
+     specs: ["./test/smoke/**/*.js"],
+     capabilities: [
+       {
+         platformName: "Android",
+         "appium:automationName": "UiAutomator2",
+         "appium:app": "ShopApp",
+         "holtdroid:options": { record: true, name: `smoke ${process.env.GITHUB_SHA ?? ""}`.trim() },
+       },
+     ],
+     framework: "mocha",
+     mochaOpts: { timeout: 120_000 },
+   }
+   ```
+ `appium:automationName: UiAutomator2` selects the `native` target: the test drives the app’s Android UI through `appium-uiautomator2-server`. The long `connectionRetryTimeout` covers the half minute a device takes to start and the wait for a free one. 3. **Write the smoke test** with selectors that survive redesigns: `id`, then `accessibility id`, then `-android uiautomator`: test/smoke/start.js 
+   ```js
+   describe("app start", () => {
+     it("shows the welcome screen", async () => {
+       const title = await $('android=new UiSelector().resourceId("com.example.shop:id/welcome_title")')
+       await title.waitForDisplayed({ timeout: 30_000 })
+     })
+
+
+     it("opens the catalog as a guest", async () => {
+       await $("~Continue as guest").click()
+       await $("~Catalog").waitForDisplayed({ timeout: 30_000 })
+     })
+   })
+   ```
+ The session’s [Inspector](/session-tools/inspector/) tab verifies selectors on a live device and copies ready snippets. 4. **Pin a marker per test**, so the recording reads as a list of tests and a failure is one click away. Add to `wdio.conf.js`: wdio.conf.js 
+   ```js
+   afterTest: async (test, context, { passed, error }) => {
+     const label = `${test.title}${error ? `: ${error.message}` : ""}`.slice(0, 120)
+     await fetch(`https://holtdroid.example.com/wd/hub/session/${browser.sessionId}/holtdroid/markers`, {
+       method: "POST",
+       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+       body: JSON.stringify({ kind: passed ? "pass" : "fail", label }),
+     })
+   },
+   ```
+ The answer carries a `url` that opens the recording at that moment, and a `share` link once the recording is shared with `POST recording {"share": true}` ([Recordings and markers](/tools/webdriver/#recordings-and-markers)). 5. **Run it in the pipeline:** .github/workflows/smoke.yml 
+   ```yaml
+   name: smoke
+   on: [pull_request]
+   jobs:
+     smoke:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-node@v4
+           with: { node-version: 22 }
+         - run: npm ci
+         - run: ./gradlew assembleRelease
+         - name: Upload to Holtdroid
+           env: { HOLTDROID_TOKEN: "${{ secrets.HOLTDROID_TOKEN }}" }
+           run: |
+             curl -sS --fail-with-body -u "ci:$HOLTDROID_TOKEN" \
+               -F "file=@app/build/outputs/apk/release/app-release.apk" -F "custom_id=ShopApp" \
+               https://holtdroid.example.com/wd/app-automate/upload
+         - name: Smoke tests
+           env: { HOLTDROID_TOKEN: "${{ secrets.HOLTDROID_TOKEN }}" }
+           run: npx wdio run wdio.conf.js
+   ```
+ ## Parallelism and the device pool [Section titled “Parallelism and the device pool”](#parallelism-and-the-device-pool) Every WebDriver session is one device, from `POST /session` until `quit`. How many run at once is limited three ways: | Limit | Where | When it’s reached | | ----------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------- | | Your client’s parallelism | `maxInstances` (WebdriverIO), JUnit/TestNG thread count | - | | The CI account’s device limit | `maxSessions` on the Users page, or `holtdroid users create --max-sessions` | New sessions fail: “you already run as many devices as you may” | | Free slots in the pool | `slots` of `provider-docker`, emulator nodes, phones | New sessions wait in line, up to `webdriver.startTimeout` (5 minutes) | Set the client’s parallelism to the CI account’s limit, and keep that limit below the pool’s slots so people still get devices while the suite runs. With `"queue": false` in `holtdroid:options` a session fails at once when nothing is free, instead of waiting. Starting a device takes about half a minute, so a device per test is expensive. Keep one session per spec file or test class and reset the app between tests with `POST app/clear-data`, or with `app/clear-webview` to keep the native login ([Several tests on one device](/tools/webdriver/#several-tests-on-one-device)). ## Tips [Section titled “Tips”](#tips) * **Same capabilities, other conditions:** `location`, `network` (for example `subway`), `device` (`darkMode`, `locales`, `timeZone`) and `webview` in `holtdroid:options` run the same smoke test in another country, on a bad network or on another WebView ([`holtdroid:options`](/tools/webdriver/#holtdroidoptions)). * **Java and Kotlin:** `AndroidDriver` with `UiAutomator2Options` and `selenide-appium` work unchanged; [WebDriver](/tools/webdriver/#a-junit-5-and-selenide-integration) has a JUnit 5 extension that links each failure to its recording. * **Coming from BrowserStack, Moon or Selenoid:** their capabilities are mapped ([Moving from BrowserStack, Moon or Selenoid](/tools/webdriver/#moving-from-browserstack-moon-or-selenoid)). * **Watch a run live:** the new session’s `holtdroid:session.url` opens it in the portal. * **Tests the agent wrote:** an AI agent can explore the app and produce these tests ([Let an AI agent drive devices](/use-cases/ai-agent/)). Caution Don’t put the token into the hub URL: clients tend to log it. Send it as a header or as the HTTP Basic password. ## Related [Section titled “Related”](#related) [CI pipelines](/tools/ci/)Upload scripts, PR launch links and pipeline jobs. [WebDriver](/tools/webdriver/)Targets, options, device extensions and errors. [Inspector](/session-tools/inspector/)Check selectors on a live device. [Nightly builds for QA](/use-cases/qa-nightly-builds/)Hand the build to testers after the smoke test passes.
+
+# Reproduce a customer's bug report
+
+> A support engineer rebuilds a customer's device (Android version, WebView, screen, language, country and app version), reproduces the bug on a recording and hands developers a link and a bug report bundle.
+
+“The payment page is blank on my phone.” Support can’t fix it and developers can’t reproduce it on their own phones. The difference is usually in the details: an old Android, a WebView that hasn’t updated, a small screen, a German locale, a user in another country. Holtdroid lets you set each of them, reproduce the bug once on a recording and send developers everything in one link. ## Ask the customer [Section titled “Ask the customer”](#ask-the-customer) Get these from the ticket or ask for them. Each maps to a setting: | Ask for | Where you set it | | ---------------------------------------------------------- | ---------------------------------------------------------- | | Phone model | **Screen** in the launch dialog (**All devices**) | | Android version (Settings → About phone) | **Android** in the launch dialog | | Android System WebView or Chrome version (Settings → Apps) | **WebView** in the launch dialog | | App version | The build on the app’s page, or **Switch version** | | Language, dark theme, font size | **Language** and **Display** rows of the Device panel | | Country, mobile or Wi-Fi | **VPN location** in the launch dialog, the **Network** row | ## Rebuild the device [Section titled “Rebuild the device”](#rebuild-the-device) 1. **Pick the build.** On the Apps page, click the app’s name to see every build and launch the one the customer has. 2. **Open the launch dialog** with the settings button next to **Launch**. 3. **Android**: the customer’s version, or the nearest one your portal offers (virtual devices run Android 11 to 16, depending on the server). 4. **Screen**: open **All devices** and search for the model. If it isn’t in the catalog, pick one with the same width in dp. 5. **WebView**: the customer’s Chromium milestone. The list shows only builds that run on the chosen Android version, so pick Android first. **Built-in** is the one the Android image came with. 6. **VPN location**: the customer’s country, when your portal has [VPN locations](/concepts/vpn/). Geo-blocking, prices and consent banners follow it. 7. **Launch.** The session header shows the installed WebView version, so it ends up in every screenshot. Then set what the launch dialog doesn’t cover, in the Device panel: the system language in the **Language** row, **Dark theme**, **Font size** and **Display size** in the **Display** row, the time zone in the **Time** row and, for a customer on a train, **3G** or **Subway** in the **Network** row. ## Reproduce it on a recording [Section titled “Reproduce it on a recording”](#reproduce-it-on-a-recording) 1. **Make sure the session records.** The header shows a running clock while it does; otherwise press **Record** (depending on the server, sessions may record from the start). 2. **Follow the customer’s steps.** When the bug shows, click the clock in the header: it pins a marker at that moment. 3. **Look for the cause while you are there:** * a crash shows a card over the screen with the exception and a **Logcat** button; * a blank or broken web page: the **DevTools** tab’s console and network for the WebView; * a failing request: the **MITM** tab (with a VPN location), filtered to errors. 4. **Try the neighbours.** A second session with the newest WebView or Android tells developers whether the bug is tied to the old version. Keep both open side by side. ## Hand it over [Section titled “Hand it over”](#hand-it-over) * **Share the recording.** In **Recordings**, open it and press **Share**: the link opens the recording at the moment you are at, without signing in, with the screen, logcat, the WebView’s network and console, and your markers. * **Attach a bundle.** **Bundle** in the **Device** row (App tab of the Device panel) downloads a zip with a screenshot, the logcat so far and the device and app details. * **Watch together.** A read-only live view of the running session lets a developer follow along without an account; see [Live share](/session-tools/live-share/). * **Keep the state.** **Save app data** in the App row keeps the app’s sign-in and data, so a developer can launch from exactly that state later; see [Keep sign-in between sessions](/guides/app/app-data/). A shared recording contains what the app sent and received, tokens included. Use test accounts, never the customer’s credentials, and stop sharing in the player once the bug is fixed. ## When it doesn’t reproduce [Section titled “When it doesn’t reproduce”](#when-it-doesnt-reproduce) * **Android or WebView older than the portal offers**: ask your operator to add an Android version or a wider Chromium window ([Chromium builds](/sources/chromium/)). * **Only on the customer’s phone model**: the screen catalog matches size, density and cutout, not the vendor’s Android skin. A [real phone](/configuration/phones/) of that brand is the next step. * **Only in the customer’s app state**: ask whether they are signed in, which plan they have, what is in the cart. Set up the same state with a test account and save it as app data. ## Related [Section titled “Related”](#related) [A bug on an old WebView](/use-cases/old-webview-bug/)WebView versions in depth. [A bug that only happens in one country](/use-cases/geo-bug/)VPN locations, DNS and routes. [A bug report in a minute](/guides/recordings/bug-report/)The Bundle button, step by step. [Recordings](/concepts/recordings/)The player, markers, sharing and downloads.
+
+# Test deep links and notification taps
+
+> Open custom-scheme and https links, start activities with intent extras the way a push notification would, and know when a real phone with Play services is needed.
+
+A marketing email links to `https://shop.example.com/product/42`, a push notification should open the order screen, and a QR code carries `myapp://promo?code=SPRING`. Each of them is a way into the app that skips the home screen, and each breaks quietly: the wrong screen, a crash on a missing parameter, a login wall that forgets where you were going. This recipe goes through all of them on a virtual device. ## What you need [Section titled “What you need”](#what-you-need) * A session with your app. The tools below use the device’s ADB, which the session page opens by itself; by default only the session’s owner and admins get it ([ADB tools](/concepts/adb/#configuration)). * The links and the intents to test: ask the developers for the schemes, hosts and activity names, or read them from the app’s manifest. ## Open a deep link [Section titled “Open a deep link”](#open-a-deep-link) 1. Open the **Deep link** tab next to DevTools. 2. Type the link, for example `myapp://promo?code=SPRING` or `https://shop.example.com/product/42`, and press **Open**. The tab shows the output of `am start`, which names the activity that took the link. 3. Tick **Only in this app** to send the link to your app directly. Leave it off to see what a tap in another app would do: Android picks the app itself, and may offer a chooser or open the browser. 4. Check the screen, then try the same link with the app closed (**Force stop** in the App row of the Device panel) and after **Clear data**, when the user isn’t signed in yet. Links you opened stay in the tab’s history in your browser, so the next round is one click per link. ## Test what a notification tap does [Section titled “Test what a notification tap does”](#test-what-a-notification-tap-does) Virtual devices have no Google Play services, so the app can’t get a Firebase Cloud Messaging token there and real pushes never arrive. What a push does on a tap is still testable: a notification only starts an activity with a deep link or a few extras, and you can start the same activity yourself. 1. **Grant the permission.** On Android 13 and newer an app needs the notifications permission to show anything. In the **App** row of the Device panel, click the notifications permission to grant it; click again to test the refused case. 2. **Connect your computer** with the `holtdroid` client, so `adb` on your machine reaches the device; see [Connect your computer](/guides/developers/connect-computer/). The Computers page shows the device’s port. This needs the server’s SSH gateway; without a **Computers** button in the dock, ask whoever runs Holtdroid. 3. **Start the activity the notification would start**, with the extras your push payload carries: 
+   ```sh
+   adb -s 127.0.0.1:15555 shell am start -W \
+     -n com.example.app/.MainActivity \
+     --es screen order --es orderId 1042
+   ```
+ Or with the deep link the notification opens: 
+   ```sh
+   adb -s 127.0.0.1:15555 shell am start -W -a android.intent.action.VIEW \
+     -d "myapp://orders/1042" com.example.app
+   ```
+ 4. **Repeat in every app state:** in the foreground, in the background (**Home** first) and killed (**Force stop** first). Apps often handle the three in different code paths. `am` runs under the default shell policy of virtual devices; other shell commands may be refused there ([ADB tools](/concepts/adb/#configuration)). Logcat shows the intent Android delivered and any crash it caused; see [The app crashed: find out why](/guides/app/crash/). ## Automate it [Section titled “Automate it”](#automate-it) A [JS automation](/concepts/frida-scripts/#js-automations-and-watchers) can open a link at every start, for example to land on the screen under test right after an auto-login: open-order.js 
+```js
+function onStart({ app, ui, params }) {
+  ui.wait({ text: "Home", timeoutMs: 15000 })
+  app.open("myapp://orders/" + params.ORDER_ID)
+}
+```
+ Save it in **Scripts** in the dock as a **JS automation** with an `ORDER_ID` parameter, and tick it in the launch dialog. ## When you need a real phone [Section titled “When you need a real phone”](#when-you-need-a-real-phone) Receiving a real push (the FCM token, delivery, the notification as Android draws it, a tap from the shade) needs Google Play services, so it needs a [real phone](/configuration/phones/) connected to Holtdroid over USB. On phones the default `adb.shell: allowlist` still allows `am`, so the commands above work there too, and the Deep link tab works the same way. ## Tips [Section titled “Tips”](#tips) * Deep links with query parameters: try them with a parameter missing, empty and URL-encoded. A crash on `?id=` is a common find. * Record the session while you go through the links and pin a marker on each failure; the developer gets the screen, logcat and the moment in one link ([Record a session and share it](/guides/recordings/record-share/)). * The session’s [VPN location](/guides/conditions/vpn/) and **Language** row matter for links that redirect by country or locale. ## Related [Section titled “Related”](#related) [Deep links, permissions and a clean slate](/guides/app/app-actions/)The App row and the Deep link tab, step by step. [ADB tools](/concepts/adb/)What the session page runs over ADB, and the shell policy. [Phone provider](/configuration/phones/)Real phones over USB, with Play services. [Connecting your computer](/concepts/ssh/)adb and published ports on your machine.
+
+# Review a screen against the design
+
+> A designer checks a build against its Figma frame with the Pixel perfect overlay, on the screen sizes and densities that matter, and hands back one annotated picture or a recording link.
+
+The build is ready and the designer wants to know whether it matches the mockup: spacing, colours, the button that “looks a bit low”. Instead of comparing two screenshots side by side, lay the Figma frame over a live picture of the device, let the **Difference** blend show what is off, and send the developer one picture with every problem numbered and measured. ## What you need [Section titled “What you need”](#what-you-need) * An account on the portal and the build on the Apps page. Nothing to install. * The Figma frame of the screen, ideally for the same width in dp as the device you test on. ## Pick a screen that matches the frame [Section titled “Pick a screen that matches the frame”](#pick-a-screen-that-matches-the-frame) Mockups are drawn in dp, devices are measured in pixels: dp = px × 160 / density. Choose the screen in the launch dialog whose dp width matches the frame: | Frame width | Built-in screen | Pixels and density | | ----------- | -------------------------- | -------------------- | | 360 dp | **Classic 16:9** (default) | 1080×1920 at 480 dpi | | 360 dp | **Compact 18:9** | 720×1440 at 320 dpi | | 411 dp | **FHD+ 20:9** and others | 1080×2400 at 420 dpi | | 800 dp | **Tablet** | 1200×1920 at 240 dpi | **All devices** in the launch dialog adds nearly sixty real phones and tablets with their sizes in px and dp and their cutouts; search by model. The operator may offer other screens; see [Screens and Android versions](/configuration/emulator/#screens-and-android-versions). ## Compare [Section titled “Compare”](#compare) 1. **Launch the build** on the chosen screen and go to the screen under review. 2. **Open the Pixel perfect tab** next to DevTools. It takes a lossless picture of the device about once a second. 3. **Add the mockup.** In Figma, select the frame and use **Copy as → Copy as SVG**, then paste it into the tab with ⌘V / Ctrl+V. SVG stays sharp at any size; if a frame can’t be SVG, export a PNG at 3× and drop the file on the tab. 4. **Check the padding.** The reference is fitted between the status and navigation bars, drawn as hatched bands. A mockup that already contains a status bar sits too low: set the top padding to 0. 5. **Switch the blend to Difference.** Everything that matches turns black; what still glows is off. 6. **Pause** with the **Live** button to keep the current picture still, for a toast or an animation. 7. **Measure.** Press `R` and drag the ruler across a gap: it shows pixels, and dp when the density is known. The loupe shows the colour of the pixel under the pointer, for a shade that is almost right. 8. **Mark each problem.** Drag over the picture to draw a numbered area and write what is wrong next to it. 9. **Export.** **Export** downloads one JPEG with the device, the reference, the difference, the overlay at several opacities and every marked area magnified with its note. Attach it to the ticket. ## Check other sizes and settings [Section titled “Check other sizes and settings”](#check-other-sizes-and-settings) A screen that matches at 360 dp may break at 411 dp or with a larger font. Without relaunching: * **Display** row of the Device panel: **Font size** and **Display size** (Small, Default, Large, Larger) change what users change in Android’s settings; **Dark theme** checks the dark variant of the mockup. * **Language** row: long German or Finnish words in buttons. * Rotate the device from the stage toolbar for landscape layouts. For another width, launch a second session on another screen and keep both open. References belong to you, not to the session, so the same mockup is ready in every session; the current app’s references come first, and the **Pixel perfect** page in the dock lists all of them. ## Hand it over [Section titled “Hand it over”](#hand-it-over) * **Save to recording** keeps the comparison in the session’s recording at that moment, with the marks. Share the recording, and the developer opens the comparison on its **Pixel perfect** tab, without an account if you send a share link; see [Record a session and share it](/guides/recordings/record-share/). * **Screenshot** in the stage toolbar downloads a PNG of the screen for a quick message; the Pixel perfect export is the one to use when pixels matter. * To review together in a call, send a read-only live view of the session: see [Live share](/session-tools/live-share/). ## Good to know [Section titled “Good to know”](#good-to-know) * Nothing is drawn over the device itself: the app keeps working while you compare. * References are kept for 30 days after you last compared with them, within a quota of 1 GiB per person by default (`pixelPerfect.maxAge`, `pixelPerfect.quota`). * Screens are approximations of real phones, good for layout and cutouts; colours depend on the real panel. For a final check on hardware, use a [real phone](/configuration/phones/) if your portal has one. ## Related [Section titled “Related”](#related) [Pixel perfect](/session-tools/pixel-perfect/)Every control, the export and the settings. [Compare the screen with the design mockup](/guides/design/pixel-perfect/)The interactive guide. [Language, time, theme and battery](/guides/conditions/device-settings/)Device settings in the Device panel. [Reproduce a customer's bug report](/use-cases/customer-report/)Match a user's exact device.
+
+# A bug that only happens in one country
+
+> Reproduce a region-specific bug by putting a device's IP, GPS, time zone and language in the user's country, and add the VPN locations you need on Docker or Kubernetes.
+
+**Who:** a tester or developer handling a report from users in another country. **The problem:** “In Kazakhstan the price shows in euros and the delivery map is empty.” The backend decides by IP, the map by GPS, the date format by the system language and the “today only” banner by the time zone. From your office none of that reproduces. A Holtdroid session sets all four: a VPN location for the IP and DNS, the GPS position, the time zone and the language, each switchable while the app runs. ## What you need [Section titled “What you need”](#what-you-need) * At least one VPN location on the provider. Without one, the Network row has no location picker. * A way out to that country: a SOCKS proxy, a WireGuard server, or anything else [sing-box](https://sing-box.sagernet.org/) speaks. The recommended setup is one [shared VPN gateway](/operations/vpn-gateway/) with a SOCKS user per country. ## Add VPN locations [Section titled “Add VPN locations”](#add-vpn-locations) Each location is a sing-box outbound. With a gateway, every location is “SOCKS to the gateway, user `<country>`”. Write the gateway’s `config.json` as in [Gateway config](/operations/vpn-gateway/#gateway-config), one user and one tunnel per country, then point Holtdroid at it. * Docker Compose 1. **Run the gateway** on the `holtdroid` network, next to `compose.yaml`: compose.yaml 
+     ```yaml
+     services:
+       vpn-gateway:
+         image: ghcr.io/sagernet/sing-box:v1.14.2
+         command: ["run", "-c", "/etc/sing-box/config.json"]
+         restart: unless-stopped
+         volumes:
+           - ./vpn-gateway.json:/etc/sing-box/config.json:ro
+         networks:
+           - holtdroid
+     ```
+ 2. **Add the locations** to `provider-docker-config`, and give the `provider-docker` service the gateway password: compose.yaml 
+     ```diff
+     provider-docker-config:
+       content: |
+         # …
+     +    vpn:
+     +      locations:
+     +        - id: kz
+     +          label: Kazakhstan
+     +          outbound:
+     +            type: socks
+     +            server: vpn-gateway
+     +            server_port: 1080
+     +            username: kz
+     +            password: env:VPN_GATEWAY_PASSWORD
+     +            udp_over_tcp: true
+     +        - id: de
+     +          label: Germany
+     +          outbound:
+     +            { type: socks, server: vpn-gateway, server_port: 1080, username: de, password: env:VPN_GATEWAY_PASSWORD, udp_over_tcp: true }
+     ```
+ compose.yaml 
+     ```diff
+     provider-docker:
+       # …
+       +environment:
+         +VPN_GATEWAY_PASSWORD: ${VPN_GATEWAY_PASSWORD}
+     ```
+ 3. **Apply it:** 
+     ```sh
+     docker compose up -d
+     ```
+ New devices start with a `holtdroid-session-<id>-vpn` sing-box container that owns their network ([Container layout](/configuration/docker/#container-layout)). * Kubernetes 1. **Deploy the gateway** in its own namespace as in [On Kubernetes](/operations/vpn-gateway/#on-kubernetes). 2. **Add the locations** to the chart values. Secrets referenced here come from `existingSecret`: values.yaml 
+     ```yaml
+     providers:
+       emulator:
+         vpn:
+           resolver: 10.43.0.10 # your cluster DNS, for *.cluster.local names
+           locations:
+             - id: kz
+               label: Kazakhstan
+               outbound: &gateway
+                 type: socks
+                 server: vpn-gateway.vpn.svc.cluster.local
+                 server_port: 1080
+                 username: kz
+                 password: env:VPN_GATEWAY_PASSWORD
+                 udp_over_tcp: true
+             - id: de
+               label: Germany
+               outbound: { <<: *gateway, username: de }
+     ```
+ 3. **Let session Pods reach the gateway.** Their NetworkPolicy blocks private ranges, so allow the gateway’s namespace: values.yaml 
+     ```yaml
+     providers:
+       emulator:
+         networkPolicy:
+           egress:
+             extraEgress:
+               - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: vpn } } }]
+                 ports: [{ port: 1080, protocol: TCP }]
+     ```
+ 4. **Upgrade the release** with `helm upgrade`. Location ids are lowercase letters, digits and dashes; quote ids YAML reads as booleans, such as `"no"` for Norway. All keys are in [Emulator → VPN](/configuration/emulator/#vpn). ## Reproduce the bug [Section titled “Reproduce the bug”](#reproduce-the-bug) 1. **Launch in the country.** Pick the location in the launch dialog. To always start an app there, list it under the location’s `defaultFor: [com.example.app]`. 2. **Check the IP.** The Device panel’s **Network** row shows the location with the external IP and country. Switch the **VPN location** there at any time; the app keeps running. 3. **Move the GPS.** In the **Location** row click the map, drag the marker or paste coordinates of a city in that country. Setting it by hand turns **Follow the VPN location** off for this session. 4. **Set the time zone.** In the **Time** row pick the country’s zone under **Time zone**. A virtual device can change its zone but not its clock; a real phone can move the clock too. 5. **Set the language** in the **Language** row. Android switches without a reboot. 6. **Add the country’s network**, if the bug is about speed: in **Network conditions**, the **Region** tab adds the round trips users in that country have to CDNs and your servers ([Regions](/configuration/emulator/#regions)). 7. **Restart the app** from the App row. Many apps detect the region once at start. ## Why this works [Section titled “Why this works”](#why-this-works) All of the device’s traffic, TCP, UDP and DNS, goes through a sing-box sidecar into the chosen location, and DNS lookups are resolved through it too, so nothing reveals the real country ([Per-session VPN](/concepts/vpn/)). Switching changes a selector in that sidecar, so it is instant and needs no restart. GPS, time zone and language are Android settings the agent changes directly. ## Tips [Section titled “Tips”](#tips) * **Phones in root mode** can make GPS and the time zone follow the location: give each location a `geo` (centre and radius) and a `timezone` ([Root mode](/configuration/phones/#root-mode)). * **Sessions on the same location share its IP.** A backend that rate-limits by IP sees them as one user. * **Check what the app talked to** in the [Routes](/session-tools/routes/) and [DNS](/session-tools/dns/) tabs: which servers, through which location, and what they resolved to. * **No VPN-less option:** `vpn.direct: false` makes every session go out through a location. * **In tests**, `holtdroid:options.location` starts a WebDriver session in a location and `PUT network/location` switches it ([WebDriver](/tools/webdriver/)). Caution Don’t connect the same WireGuard key from several places: VPN services usually allow one connection per key, and the peers knock each other off. That is why the gateway holds the tunnels and sessions only speak SOCKS to it. ## Related [Section titled “Related”](#related) [Shared VPN gateway](/operations/vpn-gateway/)The gateway's config, NordVPN, Kubernetes and Docker. [Guide: switch the country](/guides/conditions/vpn/)The same in the portal, with screenshots. [Guide: GPS and routes](/guides/conditions/gps/)Place the device or move it along a route. [Guide: language, time, theme](/guides/conditions/device-settings/)Device settings in the Device panel.
+
+# Debug the WebView inside a native app
+
+> Open Chrome DevTools on a release build's WebViews, reset only the web part while staying signed in, and watch the native API calls next to the page's.
+
+**Who:** a developer of a hybrid app: native screens for sign-in and navigation, web pages for checkout, help or promos. **The problem:** the bug is in the web part, but the web part only works inside the app. It needs the native session token, it is opened by a native button, and the release build has WebView debugging turned off. On a laptop browser the page looks fine; in the app it doesn’t. Holtdroid turns WebView debugging on at runtime, without touching the APK, and gives you DevTools, a traffic proxy for the native side and resets that keep the native login. ## What you need [Section titled “What you need”](#what-you-need) * Virtual devices. They run the app under Frida, so **release builds** get DevTools too. A phone without root shows DevTools only for debuggable builds ([phones](/configuration/phones/#what-works-without-root)). * VPN locations on the provider, for the **MITM** tab ([When the tab is there](/session-tools/mitm/#when-the-tab-is-there)). * `appData.enabled: true` for saves ([App data](/concepts/app-data/#configuration)). Docker Compose has it on. ## Steps [Section titled “Steps”](#steps) 1. **Launch the build** with **Decrypt HTTPS** on (the launch dialog’s default) and, if you have one, a save of the app’s data under **App data**, so you start signed in. 2. **Get to the web screen.** Tap through the native UI, or open the screen directly from the **Deep link** tab (`myapp://checkout?id=42`) with **Only in this app** ticked. 3. **Open the DevTools tab and pick the target.** The target list merges every debuggable WebView of every process: pages and service workers, grouped by process. An app with a separate web process (`com.example:web`) shows it as its own group. An iframe is not a target: open **Console** and choose it in the `top ▾` menu. 4. **Read the page side.** Console errors, failed requests in Network, storage in Application. The address bar above DevTools loads another URL into the same WebView, with the app’s cookies, which is handy for a staging page. 5. **Read the native side in MITM.** DevTools sees only what the WebView requests. The token exchange, the API call that builds the checkout URL and the native analytics go through the native HTTP stack: the **MITM** tab shows them with headers, bodies and timing, and exports a HAR. Copy a request as **cURL** to replay it on your machine. 6. **Reset only the web part.** In the **App** row of the Device panel, **Clear WebView** empties the app’s `app_webview/` directory and its cache (cookies, local storage, IndexedDB, service workers) and restarts the app. Native preferences and the login stay. **Clear data** wipes everything, as after a fresh install. 7. **Save the signed-in state** with **Save app data** in the App row before you experiment, or tick **Save app data when the session ends** at launch. The next session starts from that save, WebView storage included. ## Clear WebView or Clear data? [Section titled “Clear WebView or Clear data?”](#clear-webview-or-clear-data) | You want to test | Use | | ----------------------------------------------------- | ------------------------------------ | | The web page’s first visit: no cookies, empty storage | **Clear WebView** | | A service worker or cached bundle that won’t update | **Clear WebView** | | Onboarding and the native sign-in again | **Clear data** | | Going back to a known good state later | **Save app data** first, then either | **Clear WebView** and **Clear cache** need root: virtual devices have it, phones only in [root mode](/configuration/phones/#root-mode). Clear data can’t be undone. ## Why this works [Section titled “Why this works”](#why-this-works) The agent spawns the app under Frida with a small script that calls `setWebContentsDebuggingEnabled(true)` before the first WebView is created, then forwards each `webview_devtools_remote_<pid>` socket and merges their targets ([WebView DevTools](/concepts/devtools/)). The MITM proxy sits in the session’s VPN sidecar: the device’s TCP 80 and 443 go through it, and with **Decrypt HTTPS** on the session’s own CA is installed into Android’s system store, so native code trusts it without a rebuild ([MITM](/session-tools/mitm/)). ## Tips [Section titled “Tips”](#tips) * **Certificate pinning:** apps that pin their server certificates refuse the proxy while decryption is on. Turn **Decrypt HTTPS** off for them; the [Routes](/session-tools/routes/) tab still lists their connections. * **Mock the backend:** traffic rules block, mock, delay or rewrite requests, for the native and the web side alike ([traffic rules](/concepts/frida-scripts/#traffic-rules), [Mock a backend](/use-cases/mock-backend/)). * **WebSockets** of the page and of the native code show in the MITM tab’s **WebSockets** view. * **Old WebView?** Launch on the user’s milestone: [A bug on an old WebView](/use-cases/old-webview-bug/). * **App refuses to start:** some apps detect root, emulators or instrumentation. Try a phone without root and a debuggable build. * **In tests:** `POST app/clear-webview` does the same reset between WebDriver tests ([WebDriver](/tools/webdriver/#preserving-app-login-across-tests-with-appclear-webview)). ## Related [Section titled “Related”](#related) [WebView DevTools](/concepts/devtools/)Targets, the address bar and frontend versions. [MITM](/session-tools/mitm/)The device's traffic, HTTPS decryption and its limits. [App data](/concepts/app-data/)Saves, restores and their limits. [Deep links and push](/use-cases/deep-links-push/)Open the web screen straight from a link.
+
+# Develop against a backend on your laptop
+
+> Publish your local API and dev server on your Holtdroid devices with the holtdroid client, so the app on the device calls localhost on your machine, with ADB and DevTools on the same connection.
+
+You are changing an API endpoint and the screen that uses it. Deploying to staging after every change is slow, and an emulator on your laptop eats the memory your IDE needs. With the `holtdroid` client, the device in the portal reaches the server on your laptop as `localhost`: the app calls `http://localhost:8000`, the request arrives at your machine, and you see the result on a real Android in the browser tab next to your editor. ## What you need [Section titled “What you need”](#what-you-need) * A portal with the SSH gateway turned on: the dock has a **Computers** button. Operators turn it on with `sshGateway.enabled` in the Helm chart ([Running the gateway](/concepts/ssh/#running-the-gateway)); `holtdroid dev` runs one too. * macOS or Linux, or WSL on Windows. `adb` on your `PATH` is optional and gives you ADB and Android Studio as well. * A debug build of the app that can point at another API address (a build flavor, a debug menu, a config file). ## Connect your computer [Section titled “Connect your computer”](#connect-your-computer) 1. Open **Computers** in the dock and press **Get the command**. 2. Paste it into a terminal: 
+   ```sh
+   curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- eyJhbGciOi…
+   ```
+ The code in it works once, for 10 minutes. The client downloads, checks itself and connects; your computer shows as online on the page. 3. Leave the client running. Next time start it without a code: 
+   ```sh
+   ~/.cache/holtdroid/holtdroid
+   ```
+ [Connect your computer](/guides/developers/connect-computer/) walks through it with pictures. ## Publish your servers [Section titled “Publish your servers”](#publish-your-servers) 1. **Start the backend on your laptop** as usual, listening on `localhost`: 
+   ```sh
+   ./gradlew bootRun        # or: uvicorn app:app --port 8000, go run ./cmd/api, …
+   ```
+ 2. **Publish its port.** In the default **Dev servers** mode the client publishes programs that look like dev servers (`node`, `bun`, `python`, `java`, `vite` and the like) as soon as they listen. For anything else, click the port on the **Computers** page or in the client’s **Ports** section, or start the client with a fixed list: 
+   ```sh
+   ~/.cache/holtdroid/holtdroid --publish 8000,5173
+   ```
+ 3. **Launch the app** in the portal. A published port goes to every device you run, including the ones you start later, and only to yours. 4. **Check the SSH row** on the session page (App tab of the Device panel): it lists the published ports. A red port means nothing answers on your laptop. 5. **Point the app at `http://localhost:8000`** and use it. Requests land on your laptop; set a breakpoint and watch it stop. ## A web front end with hot reload [Section titled “A web front end with hot reload”](#a-web-front-end-with-hot-reload) For the web part of a hybrid app, publish the dev server too (Vite on 5173, say) and load `http://localhost:5173` in the WebView or in a browser on the device. Saving a file reloads the page on the device. [Open your local dev server on the phone](/guides/developers/local-server/) shows it step by step. ## Debug from your IDE [Section titled “Debug from your IDE”](#debug-from-your-ide) The same client connects each device’s ADB to a port on your laptop, from 15555 up: 
+```sh
+adb devices
+adb -s 127.0.0.1:15555 logcat
+```
+ Android Studio sees the device in its device list. `chrome://inspect` on your laptop lists the WebViews of the device, next to the portal’s own **DevTools** tab. On virtual devices the default shell policy limits which commands run; see [ADB tools](/concepts/adb/#configuration). ## Pick the ports [Section titled “Pick the ports”](#pick-the-ports) * **Manual** publishes only what you pick, **Dev servers** (the default) adds dev servers as they start, and **Everything** adds every listener on your loopback, desktop apps included. Switch with `--publish-mode manual|dev|all` or in the client. * A few ports are taken by the session itself on virtual devices and can’t be published: 5555, 5038, 27042, 18580, 18581, 7890, 9090, and the metrics port when metrics are on. Run your server on another one. * The operator can limit which device ports may be published (`reversePorts`) or turn publishing off (`allowReverse`); the client and the Computers page then say so. See [Operator settings](/concepts/ssh/#operator-settings). ## Tips [Section titled “Tips”](#tips) * An app whose API address can’t change: ask for a debug build that reads it from a setting. A traffic rule’s **Redirect** sends a host to another public server without a rebuild; see [Test error, empty and slow states](/use-cases/mock-backend/). * Two developers can each run a client: every device sees only its owner’s ports, so `localhost:8000` is your server on your devices. * The client reconnects by itself when the laptop wakes up or the network drops. Press `q` to quit. ## Related [Section titled “Related”](#related) [Connecting your computer](/concepts/ssh/)The client, publish modes, ADB and security. [The holtdroid client](/reference/client/)Every flag and screen of the client. [Debug the WebView inside a native app](/use-cases/hybrid-app/)DevTools for the WebView, APK untouched. [Local development of Holtdroid](/start/local-development/)Run the portal itself on your machine.
+
+# Test error, empty and slow states
+
+> Make the real backend answer with 500s, empty lists, rewritten fields or long delays through MITM traffic rules and DNS rewrites, without a special build or a mock server.
+
+The happy path is easy to test. The screens nobody sees in the office are harder: the order list when it is empty, the checkout when the payment API returns `500`, the spinner when a request takes eight seconds. With traffic rules the device’s own proxy changes the backend’s answers on the fly, so the same production or staging build shows all of them. ## What you need [Section titled “What you need”](#what-you-need) * A session on a virtual device with the **MITM** tab. It is there when the server has [VPN locations](/concepts/vpn/) configured and `vpn.mitm` isn’t turned off; Docker Compose has none until you add them ([Docker provider](/configuration/docker/), [Shared VPN gateway](/operations/vpn-gateway/)). * **Decrypt HTTPS** on, which the launch dialog does by default. Apps that pin their certificates refuse the proxy while it decrypts; see [MITM](/session-tools/mitm/#https-and-the-sessions-ca). ## Find the request first [Section titled “Find the request first”](#find-the-request-first) 1. Launch the app and open the **MITM** tab, view **Requests**. 2. Go to the screen you want to break and find its request in the list: filter by URL, pick it, and look at **Response**. Note the host, the path and the method. 3. Open the **Scripts** tab, then **Traffic rules**. Every rule you add there applies to new requests in order once you press **Apply**. ## Recipes [Section titled “Recipes”](#recipes) Each rule matches by **Host** (`api.example.com`, or `*.example.com` for every name under it), **Path and query** (`*` matches anything, `/` included) and **Methods**. Empty fields match everything. | You want | Action | Settings | | ---------------------------- | ---------------- | --------------------------------------------------------------------------------------- | | A server error | **Mock** | Status `500`, a body your backend would send | | An empty list | **Mock** | Status `200`, Content type `application/json`, Body `{"items":[]}` | | A forbidden or expired token | **Block** | Status `401` (Block answers `403` when the status is empty) | | A slow API | **Delay** | Applies to **Response**, Milliseconds `8000` | | A timeout | **Delay** | Milliseconds `60000`, the longest a rule waits; the app’s own timeout should fire first | | One field changed | **Replace text** | Applies to **Response**, Find `"stock":12`, Replace with `"stock":0` | | A missing header | **Headers** | Applies to **Response**, Remove `Cache-Control` | | Staging instead of prod | **Redirect** | To `https://staging.example.com`; the path stays, and the app never sees the change | A request a rule changed lists the rule’s name in **Requests**, so you can tell a mocked answer from a real one. **Replace text** works on bodies up to 8 MiB, decompressing a response first, and on each event of a server-sent event stream (**Each SSE event**). ## Do it from a test [Section titled “Do it from a test”](#do-it-from-a-test) The same rules go into `POST /api/v1/sessions` as an inline script, so a test run starts with the backend already broken. Launching with rules turns HTTPS decryption on by itself: launch.json 
+```json
+{
+  "source": "local",
+  "artifactId": "…",
+  "scripts": [
+    {
+      "name": "empty-orders",
+      "rules": [
+        {
+          "name": "No orders",
+          "enabled": true,
+          "match": { "host": "api.example.com", "path": "/v1/orders*", "methods": ["GET"] },
+          "action": "mock",
+          "status": 200,
+          "contentType": "application/json",
+          "body": "{\"items\":[]}"
+        },
+        {
+          "name": "Slow payments",
+          "enabled": true,
+          "match": { "host": "api.example.com", "path": "/v1/payments*" },
+          "action": "delay",
+          "side": "response",
+          "delayMs": 8000
+        }
+      ]
+    }
+  ]
+}
+```
+ 
+```sh
+curl -H "Authorization: Bearer $HOLTDROID_TOKEN" -H 'Content-Type: application/json' \
+  -d @launch.json https://holtdroid.example.com/api/v1/sessions
+```
+ Access tokens exist in the `users` sign-in mode; see [Authentication](/configuration/authentication/#access-tokens). ## Keep a set for the team [Section titled “Keep a set for the team”](#keep-a-set-for-the-team) Rules you built in a session are worth keeping. Type a name into **Name for the library** under the rules and press **Save as a script**: it lands under **Mine** in **Scripts** in the dock, where you can add `{{NAME}}` parameters (a host, an id) and bind it to the app’s package. Next time, tick it in the launch dialog or pick it under **Add rules from the library…** in a running session. Admins can publish a set under **Everyone’s**. See [Scripts](/concepts/frida-scripts/#traffic-rules). ## Break a whole service with DNS [Section titled “Break a whole service with DNS”](#break-a-whole-service-with-dns) Some failures are about a host, not a request: * **A third-party SDK is down.** On the **DNS** tab, rewrite its domain to **Doesn’t exist** or **Block**, and check that the app still opens instead of hanging on a spinner. * **A different backend.** Rewrite `api.example.com` to the staging server’s IPv4 address. With TTL 0 (the default) turning the rewrite off takes effect at once; restart the app when it has to apply everywhere. [DNS log and rewrites](/session-tools/dns/) has the details; DNS sets save the same way under **Sets**. ## Add a bad network on top [Section titled “Add a bad network on top”](#add-a-bad-network-on-top) A slow API and a slow network fail differently. Pick **3G**, **Weak 4G** or the **Subway** scenario in the **Network** row of the Device panel to see how retries behave while the whole device is slow; see [Network](/session-tools/network/). ## Tips [Section titled “Tips”](#tips) * Record the session, so the developer sees the screen next to the mocked response: the recording’s Network tab shows the proxy’s traffic under **Device traffic**. * Download a **HAR** from the MITM tab to attach the exact responses to the ticket. * Rules apply to the next request. A screen that already loaded keeps its data until it asks again: pull to refresh or press **Restart app**. * Only TCP to ports 80 and 443 goes through the proxy. Other ports show up in [Routes](/session-tools/routes/) only. ## Related [Section titled “Related”](#related) [MITM](/session-tools/mitm/)The proxy, the session CA and what it can't see. [Scripts and traffic rules](/concepts/frida-scripts/)The library, parameters and the launch API. [Develop against a local backend](/use-cases/local-backend/)Point the device at a server on your laptop. [Verify analytics events](/use-cases/analytics-events/)Read what the app sends to trackers.
+
+# A bug on an old WebView
+
+> Reproduce a web page bug that only shows up on an older Chromium WebView milestone, by launching a device with that WebView and debugging it in DevTools.
+
+**Who:** a web or mobile developer, and the tester who got the report. **The problem:** a user says the payment page inside the app is blank. On your phone it works. The support ticket says “Android 12, WebView 126”. The difference is almost always the WebView version, not the app: the same page runs on whatever Chromium the user’s phone has installed. Holtdroid starts a virtual device with the WebView you pick, installed before the app starts, so every WebView in the app runs on that milestone. ## What you need [Section titled “What you need”](#what-you-need) * A portal with a **WebView catalog**. [Docker Compose](/start/docker/) fills one by default with the `sync-chromium` service; on Kubernetes see [Filling the catalog](/concepts/webview-versions/#filling-the-catalog). * Virtual devices (`provider-docker` or `provider-emulator`). Phones accept only Google WebView builds newer than their own ([On phones](/concepts/webview-versions/#on-phones)). * The app’s APK in a source, or uploaded from the Apps page. ## Make the old milestone available [Section titled “Make the old milestone available”](#make-the-old-milestone-available) The Docker Compose setup keeps one Stable build per milestone for the last six months. For an older milestone, widen the window and add the Android versions old WebViews run on. 1. **Keep older milestones.** In `.env` next to `compose.yaml`: .env 
+   ```ini
+   CHROMIUM_MAX_AGE=0
+   CHROMIUM_ARCHES=x86_64
+   ```
+ `0` keeps every milestone from 83 on; one architecture halves the download. Check the disk first: [How much disk Chromium takes](/start/get-started/#how-much-disk-chromium-takes). 2. **Add older Android versions.** A prebuilt WebView with `targetSdk` 31 or 32 installs only on Android 11 and 12; builds with `targetSdk` 30 or lower aren’t offered at all ([Prebuilt releases](/concepts/webview-versions/#prebuilt-releases)). Add the images to `provider-docker-config`: compose.yaml 
+   ```diff
+   redroid:
+     images:
+       "15": ghcr.io/holtdroid/holtdroid-redroid:15
+       +"12": ghcr.io/holtdroid/holtdroid-redroid:12
+       +"11": ghcr.io/holtdroid/holtdroid-redroid:11
+   ```
+ Android 11 exists only for `x86_64`. On Kubernetes the same list is `providers.emulator.redroid.versions`. 3. **Apply it:** 
+   ```sh
+   docker compose up -d
+   ```
+ The sync job downloads the extra builds on its next pass (`interval: 6h`). ## Reproduce the bug [Section titled “Reproduce the bug”](#reproduce-the-bug) 1. **Open the launch dialog** for the app’s build and keep **Virtual device** selected. 2. **Pick the Android version first.** The **WebView** section lists only builds that run on it, newest first, with their channels and release dates. The four newest are shown; **N older versions** opens the rest. If the milestone you need isn’t there, pick an older Android version. 3. **Pick the WebView.** **Built-in** is the one in the Android image (Chromium 125 on Android 11 up to 128 on Android 15); **Chromium WebView** cards are the catalog builds. Press **Launch**. The progress shows “Installing WebView …” for a few seconds, and the session header then shows the installed version. 4. **Open the DevTools tab** and pick the page in the target list. Console errors, failed requests in Network and the computed styles in Elements are what you compare between versions. 5. **Start a second session on a working version** and keep both open side by side. The first difference in Console or Network is usually the bug: a missing JavaScript API, a CSS feature, a changed cookie rule. 6. **Slow the network if the bug is timing-related.** The Device panel’s **Network** row slows the whole device: pick **3G** or the **Subway** scenario. DevTools’ own throttling in its Network tab slows only that page. See [Network](/session-tools/network/). ## Why this works [Section titled “Why this works”](#why-this-works) The agent installs the chosen build as an update of the device’s built-in WebView before the app starts, so the app gets that Blink and V8 without any change to the APK. The Docker Compose catalog comes from [prebuilt releases](/concepts/webview-versions/#prebuilt-releases). A catalog of Chromium snapshot builds holds main-branch builds of each milestone instead: page behaviour matches what users have, but fixes merged into the release branch later are missing ([Where the snapshot builds come from](/concepts/webview-versions/#where-the-snapshot-builds-come-from)). DevTools gets the frontend that matches the WebView, so its panels fit the old protocol. ## Tips [Section titled “Tips”](#tips) * **Video doesn’t play?** Chromium builds have no H.264 or AAC. Use **Built-in**, or a Chrome WebView card where the portal has a Google WebView catalog. * **Chromium 149 and later** need Android 14 or 15; on Android 11 to 13 they abort when the app creates a WebView, so the dialog doesn’t offer them there. * **Switch during a session:** the **WebView provider** list in the Device panel’s **Device** row switches it. Restart the app after. * **Quick launch remembers** the WebView you launched with last, except Built-in. * **Leave evidence:** with recordings on, the recording’s Device card names the WebView version, so the ticket shows exactly what you tested on ([Recordings](/concepts/recordings/)). * **Automate the check:** a WebDriver test picks a catalog build with `holtdroid:options.webview` ([WebDriver](/tools/webdriver/)). ## Related [Section titled “Related”](#related) [WebView versions](/concepts/webview-versions/)Catalogs, kinds of WebView and their limits. [Chromium builds](/sources/chromium/)Chromium browsers and WebViews of many milestones. [WebView DevTools](/concepts/devtools/)How DevTools reaches a release build's WebView. [Guide: test on another WebView](/guides/web/webview-version/)The same flow with screenshots.
+
+# A phone farm in the office
+
+> Plug real Android phones into one machine over USB and offer each as a session slot next to virtual devices, with an inventory, maintenance holds and optional root.
+
+**Who:** a team that already has a drawer of test phones, and an operator who looks after them. **The problem:** the phones sit on someone’s desk. Remote testers can’t use them, nobody knows which one is free, and each comes back with a stranger’s account, half-installed builds and a PIN nobody remembers. `provider-physical` turns the phones plugged into one host into session slots: one phone, one slot. Users launch them from the same portal as virtual devices, get the screen, ADB and DevTools in the browser, and the phone is cleaned before and after every session. ## What you need [Section titled “What you need”](#what-you-need) * A Linux host with free USB ports. A **powered** USB hub keeps several phones charged; each phone stays plugged in all the time. * Android phones with **Developer options** and **USB debugging** on. No SIM card (see the caution below). * The `ghcr.io/holtdroid/holtdroid-physical` image (linux/amd64), which carries `adb`, the scrcpy server, sing-box and the Holtdroid Tunnel app. Only one adb server may run on the host. * A running portal that can reach the host. ## Steps [Section titled “Steps”](#steps) 1. **Prepare each phone.** Plug it in, accept the host’s key on the phone (tick *Always allow*), turn on **Stay awake** in Developer options and remove the lock screen PIN. Set it up the way every session should see it: the first time the provider sees a phone free it records that state as the **baseline** it cleans back to. 2. **Note the serials:** 
+   ```sh
+   adb devices
+   ```
+ 3. **Write the inventory and run the provider.** * Docker physical.yaml 
+  ```yaml
+  listen: ":8080"
+  tunnelListen: ":8081"
+  publicURL: http://phones.office.example:8080
+  tunnelURL: http://phones.office.example:8081
+  adb:
+    shell: allowlist
+  stateFile: /var/lib/holtdroid/physical.json
+  phones:
+    - serial: R92X632WPYV
+      label: Galaxy A05
+    - serial: 1A2B3C4D5E6F
+      label: Pixel 7
+  ```
+ 
+  ```sh
+  docker run -d --name phones --restart unless-stopped --network host \
+    --device /dev/bus/usb --group-add "$(getent group adbusers | cut -d: -f3)" \
+    -v phones:/var/lib/holtdroid -v "$PWD/physical.yaml:/etc/holtdroid/physical.yaml:ro" \
+    ghcr.io/holtdroid/holtdroid-physical:main provider-physical -c /etc/holtdroid/physical.yaml
+  ```
+ The container needs the host network (adb learns about reconnected phones from hotplug events) and a group that may open the USB devices, here `adbusers` from a udev rule; or run it as root. Keep the `phones` volume: it holds adb’s key, and a new key makes every phone ask to allow USB debugging again. Then add it to the api’s `providers`, **before** the others so **Any** takes a free phone first: compose.yaml 
+  ```diff
+  providers:
+  +  - name: phones
+      +url: http://phones.office.example:8080
+    - name: docker
+      url: http://provider-docker:8080
+  ```
+ * Kubernetes Plug the phones into one node and enable the provider in the chart. The api gets it as a provider, ahead of the emulators: values.yaml 
+  ```yaml
+  providers:
+    physical:
+      enabled: true
+      name: phones
+      nodeName: office-node-1
+      phones:
+        - { serial: R92X632WPYV, label: Galaxy A05 }
+        - { serial: 1A2B3C4D5E6F, label: Pixel 7 }
+      config:
+        adb: { shell: allowlist }
+  ```
+ The pod runs on the node’s host network, privileged, with `/dev/bus/usb` and `stateDir` (`/var/lib/holtdroid-physical`) from the node. 4. **Firewall the ports.** `listen` and `tunnelListen` (18580 and 18581 in the chart) are open on the host’s interfaces with no authentication of their own. Allow only the api and the ssh-gateway to reach them. 5. **Check the inventory.** Admins open **Inventory** in the dock: each phone is a tile with its model, Android version, battery, temperatures and what sessions on it get (root, DevTools, ADB, shell, app data). A phone adb doesn’t list as `device` (unplugged, unauthorized, booting) shows as offline in the launch dialog. 6. **Launch one.** In the launch dialog pick **Physical phone**, then a phone or **Any available phone**. ## Looking after the phones [Section titled “Looking after the phones”](#looking-after-the-phones) * **Hold a phone** on the Inventory page (**Hold for maintenance**) before you swap a cable or update it. A running session finishes; no new one starts on it. * **Cleaning** runs before and after every session: new packages uninstalled, app data and shared storage wiped, settings put back to the baseline, Wi-Fi networks forgotten when VPN locations are set. Then the phone is parked with the screen off ([Cleaning a phone](/configuration/phones/#cleaning-a-phone)). * **To record a new baseline**, stop the provider and remove the phone from `baselines` in the state file. * **Settings, stores and account apps are suspended** so sessions can’t open them (`phone.suspend`). To use Settings yourself: `adb shell pm unsuspend com.android.settings`; the next cleanup suspends it again. * **Batteries:** `phone.protectBattery` (on by default) turns on Samsung’s charging limit, so phones can stay plugged in for months. * **Device owner:** make Holtdroid Tunnel the phone’s device owner to block accounts, factory reset, the power menu and new Wi-Fi networks, and run sessions in a soft kiosk ([Device owner](/configuration/phones/#device-owner)). ## What users get without root [Section titled “What users get without root”](#what-users-get-without-root) Screen, audio, keyboard and clipboard, installs and other builds, logcat and ADB through a filtering proxy, and VPN locations over the USB cable through Holtdroid Tunnel. DevTools work only for **debuggable** builds, app data saves aren’t available, and fake GPS, battery level and network emulation are emulator-only ([What works without root](/configuration/phones/#what-works-without-root)). ## Root is optional [Section titled “Root is optional”](#root-is-optional) A Magisk-rooted phone marked `root: true` adds Frida, so **release builds get DevTools**, plus app data saves, the system language and clock, battery simulation, and GPS and time zone that follow the VPN location when each location has a `geo` and a `timezone`: physical.yaml 
+```diff
+phones:
+  - serial: R92X632WPYV
+    +root: true
+```
+ Root mode still grants `su` to the shell uid, so keep `adb.shell: allowlist` (the default) and give root phones only to people you trust. [Rooting a phone](/configuration/rooting/) records what rooting cost on one device. Caution Android lets nothing block emergency calls, not even a device owner. The only real guarantee that a session can’t dial 112 or 911 is a phone with **no SIM and no usable cellular signal**. Run farm phones that way. ## Tips [Section titled “Tips”](#tips) * **One host per USB tree.** The provider runs next to its adb server; for more phones than one host takes, run a second provider on another host, with its own name, and add it to `providers`. * **WebView versions on phones:** only Google WebView builds for ARM, newer than the phone’s own ([On phones](/concepts/webview-versions/#on-phones)). * **Phones are early stage:** a deeper cleanup check and power cycling through the USB hub are still missing ([What is still missing](/configuration/phones/#what-is-still-missing)). ## Related [Section titled “Related”](#related) [Phone provider](/configuration/phones/)Every key, ADB on phones, VPN, sound and root mode. [Rooting a phone](/configuration/rooting/)What rooting takes and costs. [A server for the team](/use-cases/team-server/)Sign-in, limits and devices for a whole team. [Troubleshooting](/operations/troubleshooting/)When a device doesn't start.
+
+# QA team on nightly builds from Slack
+
+> Turn the APKs your CI posts to Slack into one-click devices for testers, with pinned apps, descriptions, per-person limits and recordings attached to bug reports.
+
+**Who:** a QA team of a few people and the CI that posts a fresh APK to a Slack channel every night. **The problem:** testers download the APK from Slack, look for a free phone, install it, and when a bug shows up they write “it crashed on checkout” without logs. Builds pile up in the channel and nobody knows which one to test. With Holtdroid the nightly build appears in the portal minutes after it lands in Slack, a tester launches it in one click, and the bug report carries a recording with the screen, logcat and every request. ## What you need [Section titled “What you need”](#what-you-need) * A running portal: [Docker Compose](/start/docker/) or [Kubernetes (Helm)](/start/installation/). * A Slack workspace where you may create an app, and the ID of the channel the builds go to. * For per-person limits: the `users` sign-in mode with `database.type: sqlite` ([Authentication](/configuration/authentication/#users-and-passkeys)). ## Steps [Section titled “Steps”](#steps) 1. **Create the Slack app and invite it.** Create it from the manifest as described in [Slack → Create the Slack app](/sources/slack/#1-create-the-slack-app), copy the bot token (`xoxb-…`) and run `/invite @Holtdroid` in the builds channel. Note the channel ID from the channel details (**About**, at the bottom). 2. **Run the Slack sync job** next to Holtdroid. It polls the channel and writes every APK with a `.meta.json` sidecar (message text as the changelog, poster, permalink) into a folder or S3 prefix. * Docker Compose Add a service and its config to `compose.yaml`, next to the existing `sync` service, and put the token into `.env`: compose.yaml 
+  ```yaml
+  services:
+    sync-slack:
+      image: ghcr.io/holtdroid/holtdroid-sync:main
+      command: ["holtdroid-slack-sync", "--config", "/etc/holtdroid-sync/config.yaml"]
+      restart: unless-stopped
+      environment:
+        SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN}
+      configs:
+        - source: sync-slack-config
+          target: /etc/holtdroid-sync/config.yaml
+      volumes:
+        - holtdroid-sync:/var/lib/holtdroid/sync
+      networks:
+        - holtdroid
+
+
+  configs:
+    sync-slack-config:
+      content: |
+        interval: 1m
+        slack:
+          token: env:SLACK_BOT_TOKEN
+          channels: [C0123ABCD]
+          lookback: 168h
+        target:
+          type: filesystem
+          filesystem:
+            dir: /var/lib/holtdroid/sync/slack
+  ```
+ .env 
+  ```ini
+  SLACK_BOT_TOKEN=xoxb-...
+  ```
+ * Kubernetes Install the `holtdroid-sync` chart with `job: slack`; the values are on [Slack → Deploy the job](/sources/slack/#2-deploy-the-job). 3. **Add the read-only source** to the api’s config, pointing at the same place. On Docker Compose it goes into `api-config` under `sources`: compose.yaml 
+   ```diff
+   sources:
+     - name: local
+       # …
+   +  - name: slack
+       +type: filesystem
+       +readOnly: true
+       +pollInterval: 1m
+       +filesystem:
+         +dir: /var/lib/holtdroid/sync/slack
+   ```
+ Run `docker compose up -d`. The next APK posted in the channel shows up in the build list, with the Slack message as its changelog and a link back to the message. 4. **Pin the apps the team tests.** On the Apps page hover an app tile and click the pin (**Pin for everyone**). Pinned apps move into a **Pinned** section at the top for every user. Anyone signed in may pin and unpin. 5. **Describe each app.** Click the app tile to open its builds, then **Add a description**: what the app is for, test accounts, where the staging backend is. The text shows above the builds for everyone. Descriptions live in the api’s `storage`; if that is a cache volume a restart may wipe, point `apps.storage` somewhere durable ([api options](/configuration/overview/)). 6. **Limit how many devices each person runs**, so one tester can’t take the whole pool: config.yaml 
+   ```yaml
+   auth:
+     mode: users
+     users:
+       limits:
+         user: { maxSessions: 2, maxSessionTTL: 4h }
+   ```
+ An admin can override any person’s limits on the **Users** page. Outside the `users` mode, `sessions.maxPerUser` sets one limit for everybody. See [Limits](/configuration/authentication/#limits). 7. **Record sessions for bug reports.** Turn recordings on; with `mode: always` (the default) every session is recorded from the moment it is ready: config.yaml 
+   ```yaml
+   recordings:
+     enabled: true
+     mode: always
+     maxAge: 168h
+     quota: 20GiB
+   ```
+ Docker Compose already has `recordings.enabled: true`. All keys are in [Recordings](/concepts/recordings/#configuration). ## A tester’s day [Section titled “A tester’s day”](#a-testers-day) 1. Open the pinned app and press **Launch** on the newest build, or the **Quick launch** link if the sync job announces builds ([notify](/sources/slack/#2-deploy-the-job)). 2. When something goes wrong, click the clock in the session header (or **Add a marker here** in the Recording row of the Device panel) to pin a marker on the recording. 3. In the Device panel’s **Device** row, under **Bug report**, press **Bundle** for a zip with a screenshot, logcat and device details. 4. Open **Recordings** in the dock, find the marker, press **Share** and paste the link into the ticket. The link opens without signing in, at that moment. The step-by-step guides with screenshots: [Record a session and share it](/guides/recordings/record-share/) and [A bug report in a minute](/guides/recordings/bug-report/). ## Tips [Section titled “Tips”](#tips) * **Shared recordings stay.** Sharing a recording keeps it, so retention (`recordings.maxAge`) skips it and the link in the ticket doesn’t die. Press **Keep** on any other recording you want to hold on to. * **Short runs are dropped.** A recording under `recordings.minDuration` (20 seconds) is deleted when it ends, unless it is kept or has a marker. * **Save the login.** With `appData.enabled: true`, testers save the app’s data once and start the next session signed in ([App data](/concepts/app-data/)). * **Old builds.** `slack.retention` in the sync job deletes synced builds older than a given age, which must be longer than `lookback`; `0s` (the default) keeps them. * **Devices that sit idle go back to the pool** after `sessions.idleTimeout` (30 minutes). Testers press **Extend** before a meeting ([Time limits](/guides/first-steps/limits/)). ## Related [Section titled “Related”](#related) [Slack source](/sources/slack/)The Slack app, the job's config and what lands in the source. [Authentication](/configuration/authentication/)Users, invite links, roles and limits. [Recordings](/concepts/recordings/)What a recording keeps, sharing and retention. [Bug reports from customers](/use-cases/customer-report/)Reproduce what a user saw, on their version and in their country.
+
+# Run a server for a small team
+
+> One Linux machine with Docker Compose, passkey sign-in with invite links, HTTPS through Caddy, nightly backups and controlled upgrades, end to end.
+
+Five testers and three developers want Android devices in the browser, behind a real domain, each with their own account. No cluster, no S3, no SSO provider: one Linux box under a desk or a VM in your cloud is enough. This recipe takes the stock `compose.yaml` and turns it into something you can leave running: sign-in with passkeys, HTTPS, backups and upgrades on your schedule. ## What you need [Section titled “What you need”](#what-you-need) * A Linux machine (`x86_64` or `arm64`) with Docker Engine 25+, Compose 2.23+ and binder in the kernel. About a core and 1.5 GB of memory per device at once; see [Requirements](/start/requirements/). * A domain name pointing at the machine, here `holtdroid.example.com`, and ports 80 and 443 reachable from your team. Passkeys work only over HTTPS on a fixed host name. * Holtdroid running from [Get started](/start/get-started/) (a Linux tab). This page uses `/opt/holtdroid` instead of `~/holtdroid`; the folder’s name, `holtdroid` in both, becomes the prefix of the volume names: ## 1. Turn on accounts [Section titled “1. Turn on accounts”](#1-turn-on-accounts) 1. **Make a session signing key.** It signs everyone’s sign-in cookie, so it must stay the same across restarts: 
+   ```sh
+   cd /opt/holtdroid
+   echo "SESSION_KEY=$(openssl rand -base64 48)" >> .env
+   chmod 600 .env
+   ```
+ 2. **Hand it to the api and keep the port local**, so only Caddy reaches it: compose.yaml 
+   ```diff
+   services:
+     api:
+       ports:
+   -      - "8080:8080"
+   +      - "127.0.0.1:8080:8080"
+       +environment:
+         +SESSION_KEY: ${SESSION_KEY}
+   ```
+ 3. **Switch the sign-in mode to `users`** in the api’s config. `publicURL` is the address people open; passkeys are bound to its host: compose.yaml 
+   ```diff
+   configs:
+     api-config:
+       content: |
+   +      publicURL: https://holtdroid.example.com
+         auth:
+   -        mode: none
+   +        mode: users
+   +        sessionKey: env:SESSION_KEY
+   +        users:
+   +          allowedDomains: [example.com]
+   +          limits:
+   +            user: { maxSessions: 2 }
+   ```
+ `allowedDomains` limits who may sign up by email domain; leave it out to accept any address on an invite. `maxSessions` is how many devices one person runs at once. Compose already keeps the database in a SQLite file on the `holtdroid-data` volume, which the `users` mode needs. 4. **Raise the device count** to what the machine holds: compose.yaml 
+   ```yaml
+   provider-docker-config:
+     content: |
+       listen: ":8080"
+       network: holtdroid
+       slots: 6
+   ```
+ 5. **Apply:** 
+   ```sh
+   docker compose up -d
+   ```
+ ## 2. HTTPS with Caddy [Section titled “2. HTTPS with Caddy”](#2-https-with-caddy) [Caddy](https://caddyserver.com) gets a Let’s Encrypt certificate by itself and passes WebSockets through, which the device screen and DevTools need. 1. **Install it** (Debian and Ubuntu; other systems in [Caddy’s docs](https://caddyserver.com/docs/install)): 
+   ```sh
+   sudo apt install caddy
+   ```
+ 2. **Point it at the portal:** /etc/caddy/Caddyfile 
+   ```text
+   holtdroid.example.com {
+     reverse_proxy 127.0.0.1:8080
+   }
+   ```
+ 3. **Reload and check:** 
+   ```sh
+   sudo systemctl reload caddy
+   curl -s https://holtdroid.example.com/api/v1/auth   # {"mode":"users"}
+   ```
+ [Exposing the portal](/operations/exposing/) covers other reverse proxies and setups. ## 3. The first admin and the team [Section titled “3. The first admin and the team”](#3-the-first-admin-and-the-team) 1. **Take the first admin link from the log.** While there is no admin, the api logs a single-use link with the admin role, valid for 24 hours; every restart replaces it: 
+   ```sh
+   docker compose logs api | grep "first admin"
+   ```
+ 2. **Open it**, enter your name and email, and register a passkey (Touch ID, Face ID, Windows Hello, a security key or a password manager). 3. **Invite the team.** Open **Users** in the dock, tab **Invite links**, and press **New invite**: pick the **Role of new users**, when it **Expires**, whether it is **Single use**, and optionally **Email domains**. Send the link in your team chat. A reusable link with **Waiting for approval** is an open sign-up page whose newcomers you approve by hand. 4. **Add a second admin.** Someone has to let you back in if you lose your passkey: an admin creates a recovery link for another user on the Users page. Caution The email domain check is not a verification: nothing sends mail. Treat invite links like passwords, and revoke one in the list if it leaks. Locked out with no other admin? Run `docker compose exec api holtdroid --config /etc/holtdroid/config.yaml users recover --email you@example.com` for a recovery link. For CI, create a **technical account** with an access token instead of sharing a person’s login; see [Authentication](/configuration/authentication/#users-and-passkeys). ## 4. Nightly backups [Section titled “4. Nightly backups”](#4-nightly-backups) The accounts and passkeys are in `holtdroid.db` on `holtdroid-data`, next to uploaded APKs. Recordings, saved app data, Pixel perfect references and the script library go to `storage`, which `compose.yaml` puts on `holtdroid-cache` together with the APK cache. Back up both: /usr/local/bin/holtdroid-backup 
+```sh
+#!/bin/sh
+set -e
+cd /opt/holtdroid
+mkdir -p /var/backups/holtdroid
+docker compose stop api
+for v in data cache; do
+  docker run --rm -v "holtdroid_holtdroid-$v:/data:ro" -v /var/backups/holtdroid:/backup alpine \
+    tar czf "/backup/holtdroid-$v-$(date +%F).tgz" -C /data .
+done
+docker compose start api
+find /var/backups/holtdroid -name '*.tgz' -mtime +14 -delete
+```
+ 
+```sh
+sudo chmod +x /usr/local/bin/holtdroid-backup
+echo '0 3 * * * root /usr/local/bin/holtdroid-backup' | sudo tee /etc/cron.d/holtdroid-backup
+```
+ The portal is unreachable for the minute the copy takes; running devices aren’t stopped. Volume names start with the project name, the folder’s name (`docker volume ls` shows them). Copy `/var/backups/holtdroid` and `.env` off the machine: without the session key everyone has to sign in again. Restoring is in [Backup and restore](/operations/backup/). ## 5. Upgrades on your schedule [Section titled “5. Upgrades on your schedule”](#5-upgrades-on-your-schedule) The stock images follow `main`, rebuilt on every commit. On a team server, pin a commit and move it when you choose: 
+```sh
+SHA=$(git ls-remote https://github.com/holtdroid/holtdroid refs/heads/main | cut -f1)
+sudo /usr/local/bin/holtdroid-backup
+sed -i "s|holtdroid/holtdroid:[^\" ]*|holtdroid/holtdroid:$SHA|; s|holtdroid-session:[^\" ]*|holtdroid-session:$SHA|" compose.yaml
+docker compose pull && docker compose up -d
+```
+ Images for a commit are published a few minutes after it lands on `main`; if `docker compose pull` can’t find the tag yet, try again later. Running devices survive the restart, and the database is upgraded by migrations when the api starts. Read [Upgrading](/operations/upgrading/) before a jump over many commits. ## What’s next [Section titled “What’s next”](#whats-next) * Network tools ([MITM](/session-tools/mitm/), DNS, Routes, network conditions) need VPN locations: see the [Docker provider](/configuration/docker/) and [Shared VPN gateway](/operations/vpn-gateway/). * Your own builds: mount a folder of APKs as a source ([Docker Compose](/start/docker/#common-changes)) or sync them from [Slack](/sources/slack/) or [GitHub](/sources/github/). * Devices are root on this machine’s kernel. Give accounts only to people you trust with it; see [Emulator security](/operations/emulator-security/). [Docker Compose in depth](/start/docker/)Every service, .env, updating and removing. [Authentication](/configuration/authentication/)Users, passkeys, invites, tokens and limits. [Disk usage](/operations/disk-usage/)Where the space goes and how to get it back. [Monitoring](/operations/monitoring/)Metrics and the audit log.
